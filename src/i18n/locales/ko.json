@@ -5528,6 +5528,8 @@
     "diagnoseModelConfigMismatch": "The provider models in the client differ from the card.",
     "diagnoseNativeDisabled": "클라이언트에서 이 공급자의 일부 또는 모든 모델을 사용할 수 없습니다. 활성 공급자, 모델 목록, 중복된 모델 ID를 확인하세요.",
     "diagnoseNativeProfileConflict": "DeepSeek Harness 프로필이 서로 충돌하거나 홈 패치가 공급자를 덮어씁니다. DeepSeek Harness에서 프로필을 확인한 뒤 다시 진단하세요.",
+    "diagnoseDesktopVerified": "공급자 카드의 키가 클라우드 키와 일치하며 Claude Desktop의 게이트웨이 주소가 올바릅니다.",
+    "diagnoseDesktopKeyProtected": "Claude Desktop은 게이트웨이 키를 암호화해 저장하므로 PuppyRouter에서 그 값을 직접 비교할 수 없습니다.",
     "diagnoseCloudUnverified": "Could not verify the cloud key. Try again later.",
     "diagnoseCloudKeyUnusable": "The selected or matching cloud key is unavailable. Choose a usable key.",
     "diagnoseScope": {

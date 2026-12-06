@@ -301,6 +301,68 @@ describe("PuppyRouter account interaction", () => {
     },
   );
 
+  it("explains the encrypted Desktop key without claiming a match or offering to overwrite it", async () => {
+    const keys = signInForDiagnostics();
+    const read = vi
+      .spyOn(puppyrouterAccountApi, "diagnoseConfig")
+      .mockResolvedValue({
+        scope: "direct",
+        issues: [],
+        desktopKeyProtected: true,
+      });
+    const write = vi.spyOn(puppyrouterAccountApi, "reapplyConfig");
+    renderWithQueryClient(
+      <PuppyRouterAccountBanner activeApp="claude-desktop" />,
+    );
+    await click("puppyrouterAccount.diagnose");
+    expect(
+      await screen.findByText("puppyrouterAccount.diagnoseDesktopKeyProtected"),
+    ).toBeVisible();
+    expect(
+      screen.getByText("puppyrouterAccount.diagnoseDesktopVerified"),
+    ).toBeVisible();
+    expect(screen.queryByText("puppyrouterAccount.diagnoseHealthy")).toBeNull();
+    expect(
+      screen.queryByText("puppyrouterAccount.diagnoseIssuesTitle"),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "puppyrouterAccount.diagnoseFixLiveConfig",
+      }),
+    ).toBeNull();
+
+    read.mockResolvedValue({
+      scope: "direct",
+      issues: ["EndpointMismatch"],
+      desktopKeyProtected: true,
+    });
+    await click("puppyrouterAccount.diagnoseRecheck");
+    expect(
+      await screen.findByText("puppyrouterAccount.diagnoseEndpointMismatch"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "puppyrouterAccount.diagnoseFixLiveConfig",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("puppyrouterAccount.diagnoseDesktopVerified"),
+    ).toBeNull();
+    keys.mockResolvedValue({
+      keys: [{ ...key, providerKeyMatch: false }],
+      total: 1,
+      selectedTokenId: key.id,
+    });
+    await click("puppyrouterAccount.diagnoseRecheck");
+    expect(
+      await screen.findByText("puppyrouterAccount.diagnoseCloudKeyMismatch"),
+    ).toBeVisible();
+    expect(
+      screen.getByText("puppyrouterAccount.diagnoseDesktopKeyProtected"),
+    ).toBeVisible();
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it("keeps native findings visible when cloud verification is unavailable and never proposes rewriting a route", async () => {
     signInForDiagnostics().mockResolvedValue({
       keys: [{ ...key, providerKeyMatch: null }],

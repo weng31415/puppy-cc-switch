@@ -181,6 +181,14 @@ async fn migrated_cloud_keys_do_not_require_rewriting_the_client() {
         f.clean(&app, scope).await;
         assert!(!reapply(&f.state, app.clone()).unwrap());
         assert_eq!(fs::read(&path).unwrap(), before);
+        if app == AppType::ClaudeDesktop {
+            assert_eq!(
+                desktop::get_status(&f.state.db, false)
+                    .unwrap()
+                    .gateway_token_matches_provider,
+                Some(true)
+            );
+        }
     }
 }
 
@@ -222,6 +230,68 @@ fn only_an_official_relay_key_can_differ_by_its_prefix() {
             [Issue::KeyMismatch]
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn claude_desktop_sealed_gateway_key_is_unverifiable_without_a_rewrite() {
+    if !desktop::is_supported_platform() {
+        return;
+    }
+    let f = Fixture::new().await;
+    let app = AppType::ClaudeDesktop;
+    f.stage(&app);
+    f.enable(&app);
+    let path = desktop::get_status(&f.state.db, false)
+        .unwrap()
+        .profile_path
+        .unwrap();
+    for scope in [Scope::Direct, Scope::Proxy] {
+        if scope == Scope::Proxy {
+            controller::enter_with_route(&f.state, &app, false, Some(provider_id(&app)))
+                .await
+                .unwrap();
+        }
+        let original = fs::read(&path).unwrap();
+        let mut profile: Value = serde_json::from_slice(&original).unwrap();
+        profile["inferenceGatewayApiKey"] = json!("__sealed__:v1:Zml4dHVyZQ==");
+        let protected = serde_json::to_vec(&profile).unwrap();
+        fs::write(&path, &protected).unwrap();
+        let report = inspect(&f.state, &app).await;
+        assert_eq!(report.scope, scope);
+        assert!(report.issues.is_empty(), "{report:?}");
+        assert_eq!(
+            serde_json::to_value(&report).unwrap()["desktopKeyProtected"],
+            true
+        );
+        let status = desktop::get_status(&f.state.db, scope == Scope::Proxy).unwrap();
+        assert!(serde_json::to_value(status).unwrap()["gatewayTokenMatchesProvider"].is_null());
+        assert!(!reapply(&f.state, app.clone()).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), protected);
+
+        let expected_url = profile["inferenceGatewayBaseUrl"].clone();
+        profile["inferenceGatewayBaseUrl"] = json!("https://unrelated.invalid/v1");
+        fs::write(&path, serde_json::to_vec(&profile).unwrap()).unwrap();
+        assert_eq!(
+            inspect(&f.state, &app).await.issues,
+            [Issue::EndpointMismatch]
+        );
+        profile["inferenceGatewayBaseUrl"] = expected_url;
+        for (value, issue) in [
+            ("", Issue::KeyMissing),
+            ("__sealed__:v1:", Issue::KeyMismatch),
+            ("__sealed__:v1:!invalid", Issue::KeyMismatch),
+            ("sk-different-fixture", Issue::KeyMismatch),
+        ] {
+            profile["inferenceGatewayApiKey"] = json!(value);
+            fs::write(&path, serde_json::to_vec(&profile).unwrap()).unwrap();
+            let result = inspect(&f.state, &app).await;
+            assert!(!result.desktop_key_protected);
+            assert_eq!(result.issues, [issue]);
+        }
+        fs::write(&path, original).unwrap();
+    }
+    controller::exit(&f.state, &app).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -64,7 +64,8 @@ export interface ClaudeDesktopStatus {
   missingRouteMappings: boolean;
   gatewayTokenConfigured: boolean;
   profileGatewayKeyConfigured: boolean;
-  gatewayTokenMatchesProvider: boolean;
+  /** Null when Claude Desktop has sealed the key on disk. */
+  gatewayTokenMatchesProvider: boolean | null;
 }
 
 /** 编辑器保存时，live 里的键在编辑期间被别的程序改过怎么办。 */

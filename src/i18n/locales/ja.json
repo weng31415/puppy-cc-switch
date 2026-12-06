@@ -5528,6 +5528,8 @@
     "diagnoseModelConfigMismatch": "クライアントのモデルがカードの設定と一致しません。",
     "diagnoseNativeDisabled": "このプロバイダーの一部またはすべてのモデルを選択できません。クライアントの有効設定、モデル一覧、ID の重複を確認してください。",
     "diagnoseNativeProfileConflict": "DeepSeek Harness のプロファイル同士が競合しているか、ホームのパッチがプロバイダーを上書きしています。DeepSeek Harness で設定を確認してから再診断してください。",
+    "diagnoseDesktopVerified": "プロバイダーカードのキーはクラウドキーと一致し、Claude Desktop のゲートウェイアドレスも正しく設定されています。",
+    "diagnoseDesktopKeyProtected": "Claude Desktop はゲートウェイキーを暗号化して保存するため、PuppyRouter ではその値を直接照合できません。",
     "diagnoseCloudUnverified": "クラウドキーを確認できません。しばらくしてから再試行してください。",
     "diagnoseCloudKeyUnusable": "対象のクラウドキーは利用できません。有効なキーを選んでください。",
     "diagnoseScope": {

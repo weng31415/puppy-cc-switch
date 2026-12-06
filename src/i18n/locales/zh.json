@@ -5528,6 +5528,8 @@
     "diagnoseModelConfigMismatch": "客户端中的供应商模型与卡片配置不一致。",
     "diagnoseNativeDisabled": "此供应商的部分或全部模型在客户端不可用。请检查启用状态、可用模型列表及模型 ID 是否重复。",
     "diagnoseNativeProfileConflict": "DeepSeek Harness 的配置档之间存在冲突，或全局补丁覆盖了供应商。请在 DeepSeek Harness 中核对这些配置后重新诊断。",
+    "diagnoseDesktopVerified": "供应商卡片与云端密钥匹配，Claude Desktop 的网关地址已核对。",
+    "diagnoseDesktopKeyProtected": "Claude Desktop 已加密保存网关密钥，PuppyRouter 无法直接比对其内容。",
     "diagnoseCloudUnverified": "暂时无法核对云端密钥，请稍后重新诊断。",
     "diagnoseCloudKeyUnusable": "所选或匹配的云端密钥当前不可用，请选择可用密钥。",
     "diagnoseScope": {

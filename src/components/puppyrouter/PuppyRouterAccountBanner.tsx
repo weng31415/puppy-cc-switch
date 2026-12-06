@@ -16,6 +16,7 @@ import {
   LogIn,
   LogOut,
   ExternalLink,
+  Info,
   RefreshCw,
   ShieldAlert,
   WalletCards,
@@ -94,6 +95,7 @@ interface DiagnoseIssue {
 interface DiagnoseResult {
   app: AppId;
   scope: PuppyRouterConfigReport["scope"];
+  desktopKeyProtected?: boolean;
   selectedTokenId?: number;
   issues: DiagnoseIssue[];
 }
@@ -202,6 +204,7 @@ async function readDiagnosis(app: AppId): Promise<DiagnoseResult> {
   return {
     app,
     scope: report.scope,
+    desktopKeyProtected: report.desktopKeyProtected,
     issues,
     selectedTokenId:
       cloud.status === "fulfilled" ? cloud.value.selectedTokenId : undefined,
@@ -1317,31 +1320,50 @@ export function PuppyRouterAccountBanner({
           </DialogHeader>
 
           <div className="space-y-3 px-6 py-5">
-            {diagnoseResult && diagnoseResult.issues.length === 0 ? (
-              <div className="flex items-start gap-3 rounded-lg border border-emerald-600/30 dark:border-emerald-400/35 bg-emerald-400/10 px-3 py-3 text-sm text-emerald-900 dark:text-emerald-50">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
-                <div>
-                  <div className="font-medium">
-                    {t(
-                      diagnoseResult.scope === "direct"
-                        ? "puppyrouterAccount.diagnoseHealthy"
-                        : "puppyrouterAccount.diagnoseChecked",
-                    )}
-                  </div>
-                  <div className="mt-1 text-xs text-emerald-800/75 dark:text-emerald-50/75">
-                    {t(
-                      `puppyrouterAccount.diagnoseScope.${diagnoseResult.scope}`,
-                      { app: APP_ICON_MAP[activeApp].label },
-                    )}
-                  </div>
+            {diagnoseResult?.desktopKeyProtected && (
+              <div
+                role="note"
+                className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3 text-sm"
+              >
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <div className="space-y-1">
+                  {diagnoseResult.issues.length === 0 && (
+                    <p className="font-medium">
+                      {t("puppyrouterAccount.diagnoseDesktopVerified")}
+                    </p>
+                  )}
+                  <p>{t("puppyrouterAccount.diagnoseDesktopKeyProtected")}</p>
                 </div>
               </div>
-            ) : (
+            )}
+            {diagnoseResult &&
+              !diagnoseResult.desktopKeyProtected &&
+              diagnoseResult.issues.length === 0 && (
+                <div className="flex items-start gap-3 rounded-lg border border-emerald-600/30 dark:border-emerald-400/35 bg-emerald-400/10 px-3 py-3 text-sm text-emerald-900 dark:text-emerald-50">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                  <div>
+                    <div className="font-medium">
+                      {t(
+                        diagnoseResult.scope === "direct"
+                          ? "puppyrouterAccount.diagnoseHealthy"
+                          : "puppyrouterAccount.diagnoseChecked",
+                      )}
+                    </div>
+                    <div className="mt-1 text-xs text-emerald-800/75 dark:text-emerald-50/75">
+                      {t(
+                        `puppyrouterAccount.diagnoseScope.${diagnoseResult.scope}`,
+                        { app: APP_ICON_MAP[activeApp].label },
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            {diagnoseResult && diagnoseResult.issues.length > 0 && (
               <div className="space-y-2">
                 <div className="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-200">
                   {t("puppyrouterAccount.diagnoseIssuesTitle")}
                 </div>
-                {(diagnoseResult?.issues ?? []).map((issue) => (
+                {diagnoseResult.issues.map((issue) => (
                   <div
                     key={issue.id}
                     className="flex flex-col gap-3 rounded-lg border border-amber-500/30 dark:border-amber-400/30 bg-amber-400/10 px-3 py-3 text-sm text-amber-950 dark:text-amber-50 sm:flex-row sm:items-center sm:justify-between"

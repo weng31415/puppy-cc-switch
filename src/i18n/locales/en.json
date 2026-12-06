@@ -5528,6 +5528,8 @@
     "diagnoseModelConfigMismatch": "The provider models in the client differ from the card.",
     "diagnoseNativeDisabled": "One or more models from this provider are unavailable in the client. Check its enabled providers, model list and duplicate model IDs.",
     "diagnoseNativeProfileConflict": "DeepSeek Harness profiles conflict or a home-level patch overrides this provider. Review the profiles in DeepSeek Harness and check again.",
+    "diagnoseDesktopVerified": "The provider card matches a cloud key, and the Claude Desktop gateway address is correct.",
+    "diagnoseDesktopKeyProtected": "Claude Desktop stores its gateway key in encrypted form. PuppyRouter cannot compare its value directly.",
     "diagnoseCloudUnverified": "Could not verify the cloud key. Try again later.",
     "diagnoseCloudKeyUnusable": "The selected or matching cloud key is unavailable. Choose a usable key.",
     "diagnoseScope": {

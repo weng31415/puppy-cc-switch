@@ -5528,6 +5528,8 @@
     "diagnoseModelConfigMismatch": "The provider models in the client differ from the card.",
     "diagnoseNativeDisabled": "Sağlayıcının bazı modelleri istemcide kullanılamıyor. Etkin sağlayıcıları, model listesini ve yinelenen model kimliklerini kontrol edin.",
     "diagnoseNativeProfileConflict": "DeepSeek Harness profilleri çakışıyor veya ana dizindeki bir yama sağlayıcı ayarlarını geçersiz kılıyor. Profilleri DeepSeek Harness içinde kontrol edip tanılamayı yeniden çalıştırın.",
+    "diagnoseDesktopVerified": "Sağlayıcı kartındaki anahtar bir bulut anahtarıyla eşleşiyor. Claude Desktop ağ geçidi adresi doğru.",
+    "diagnoseDesktopKeyProtected": "Claude Desktop ağ geçidi anahtarını şifreli olarak saklar. PuppyRouter bu değeri doğrudan karşılaştıramaz.",
     "diagnoseCloudUnverified": "Could not verify the cloud key. Try again later.",
     "diagnoseCloudKeyUnusable": "The selected or matching cloud key is unavailable. Choose a usable key.",
     "diagnoseScope": {

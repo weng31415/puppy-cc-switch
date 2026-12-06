@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -121,7 +122,8 @@ pub struct ClaudeDesktopStatus {
     pub missing_route_mappings: bool,
     pub gateway_token_configured: bool,
     pub profile_gateway_key_configured: bool,
-    pub gateway_token_matches_provider: bool,
+    /// None when the profile contains an opaque key sealed by Claude Desktop.
+    pub gateway_token_matches_provider: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,7 +238,7 @@ pub fn get_status(db: &Database, proxy_running: bool) -> Result<ClaudeDesktopSta
             missing_route_mappings: false,
             gateway_token_configured: false,
             profile_gateway_key_configured: false,
-            gateway_token_matches_provider: false,
+            gateway_token_matches_provider: Some(false),
         });
     }
 
@@ -298,9 +300,18 @@ pub fn get_status(db: &Database, proxy_running: bool) -> Result<ClaudeDesktopSta
             .map(|c| c.api_key),
         None => None,
     };
-    let gateway_token_matches_provider = actual_api_key
-        .zip(expected_api_key.as_deref())
-        .is_some_and(|(a, b)| a == b.trim());
+    let gateway_token_matches_provider = match (actual_api_key, expected_api_key.as_deref()) {
+        (Some(actual), _) if is_sealed_gateway_key(actual) => None,
+        (Some(actual), Some(expected)) => {
+            Some(crate::services::provider::puppyrouter::api_keys_match(
+                actual_base_url.as_deref().unwrap_or_default(),
+                actual,
+                expected_base_url.as_deref().unwrap_or_default(),
+                expected.trim(),
+            ))
+        }
+        _ => Some(false),
+    };
     let missing_route_mappings = routed
         && current_provider
             .as_ref()
@@ -327,6 +338,14 @@ pub fn get_status(db: &Database, proxy_running: bool) -> Result<ClaudeDesktopSta
 
 pub fn get_config_library_path() -> Result<PathBuf, AppError> {
     Ok(current_platform_paths()?.config_library_path)
+}
+
+/// Claude Desktop rewrites literal gateway keys using this versioned, base64-encoded envelope.
+pub(crate) fn is_sealed_gateway_key(value: &str) -> bool {
+    value
+        .trim()
+        .strip_prefix("__sealed__:v1:")
+        .is_some_and(|encoded| !encoded.is_empty() && STANDARD.decode(encoded).is_ok())
 }
 
 pub(crate) fn active_gateway_credentials() -> Result<Option<DirectGatewayCredentials>, AppError> {

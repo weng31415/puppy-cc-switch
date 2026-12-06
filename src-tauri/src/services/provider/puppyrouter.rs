@@ -9,6 +9,35 @@ use serde_json::json;
 pub(crate) mod diagnostics;
 
 pub(crate) const BASE_URL: &str = "https://puppyrouter.com";
+
+fn official_endpoint(base: &str) -> bool {
+    url::Url::parse(base).is_ok_and(|url| {
+        url.scheme() == "https"
+            && matches!(
+                url.host_str(),
+                Some("puppyrouter.com" | "www.puppyrouter.com")
+            )
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.port().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
+}
+
+/// The relay accepts one optional sk- prefix on its 48-character alphanumeric keys.
+/// Other endpoints, gateway secrets and native references require literal equality.
+pub(crate) fn api_keys_match(url: &str, key: &str, saved_url: &str, saved_key: &str) -> bool {
+    if key == saved_key {
+        return true;
+    }
+    let raw = key.strip_prefix("sk-").unwrap_or(key);
+    raw.len() == 48
+        && raw == saved_key.strip_prefix("sk-").unwrap_or(saved_key)
+        && raw.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && url.trim_end_matches('/') == saved_url.trim_end_matches('/')
+        && official_endpoint(url)
+}
 pub(crate) const UNIVERSAL_ID: &str = "puppyrouter";
 
 pub(crate) fn provider_id(app: &AppType) -> &'static str {

@@ -5528,6 +5528,8 @@
     "diagnoseModelConfigMismatch": "The provider models in the client differ from the card.",
     "diagnoseNativeDisabled": "Часть моделей поставщика недоступна в клиенте. Проверьте включённых поставщиков, список моделей и повторяющиеся идентификаторы.",
     "diagnoseNativeProfileConflict": "Профили DeepSeek Harness конфликтуют или патч в домашнем каталоге переопределяет поставщика. Проверьте профили в DeepSeek Harness и повторите диагностику.",
+    "diagnoseDesktopVerified": "Ключ в карточке провайдера совпадает с облачным ключом. Адрес шлюза Claude Desktop указан верно.",
+    "diagnoseDesktopKeyProtected": "Claude Desktop хранит ключ шлюза в зашифрованном виде. PuppyRouter не может сравнить его значение напрямую.",
     "diagnoseCloudUnverified": "Could not verify the cloud key. Try again later.",
     "diagnoseCloudKeyUnusable": "The selected or matching cloud key is unavailable. Choose a usable key.",
     "diagnoseScope": {

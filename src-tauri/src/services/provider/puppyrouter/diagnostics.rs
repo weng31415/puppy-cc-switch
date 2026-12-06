@@ -1,7 +1,7 @@
 //! Read the settings consumed by the active client. Only status codes cross IPC.
 #[cfg(test)]
 mod tests;
-use super::{owns, provider_id};
+use super::{api_keys_match, official_endpoint, owns, provider_id};
 use crate::app_config::AppType;
 use crate::claude_desktop_config as desktop;
 use crate::error::AppError;
@@ -54,9 +54,11 @@ pub enum Issue {
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct Report {
     pub scope: Scope,
     pub issues: Vec<Issue>,
+    pub desktop_key_protected: bool,
 }
 
 impl Report {
@@ -80,6 +82,7 @@ impl Report {
         Self {
             scope,
             issues: Vec::new(),
+            desktop_key_protected: false,
         }
     }
     fn flag(&mut self, issue: Issue) {
@@ -87,28 +90,19 @@ impl Report {
             self.issues.push(issue);
         }
     }
-    fn credentials(&mut self, url: &str, key: &str, expected: &(String, String)) {
-        let same_endpoint = url.trim_end_matches('/') == expected.0.trim_end_matches('/');
-        if !same_endpoint {
+    fn endpoint(&mut self, url: &str, expected: &str) {
+        if url.trim_end_matches('/') != expected.trim_end_matches('/') {
             self.flag(Issue::EndpointMismatch);
         }
+    }
+    fn credentials(&mut self, url: &str, key: &str, expected: &(String, String)) {
+        self.endpoint(url, &expected.0);
         if key.is_empty() {
             self.flag(Issue::KeyMissing);
-        } else if key != expected.1 && !(same_endpoint && same_issued_key(url, key, &expected.1)) {
+        } else if !api_keys_match(url, key, &expected.0, &expected.1) {
             self.flag(Issue::KeyMismatch);
         }
     }
-}
-
-// The relay accepts one optional sk- prefix on its 48-character alphanumeric keys.
-// Keep other credentials, including local gateway secrets and native references, literal.
-fn same_issued_key(url: &str, left: &str, right: &str) -> bool {
-    let left = left.strip_prefix("sk-").unwrap_or(left);
-    let right = right.strip_prefix("sk-").unwrap_or(right);
-    left.len() == 48
-        && left == right
-        && left.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        && official_endpoint(url)
 }
 
 fn native_entry(app: &AppType, row: &mut Provider) -> Result<Option<Value>, AppError> {
@@ -133,21 +127,6 @@ fn native_entry(app: &AppType, row: &mut Provider) -> Result<Option<Value>, AppE
             "This application does not use native provider entries".into(),
         )),
     }
-}
-
-fn official_endpoint(base: &str) -> bool {
-    url::Url::parse(base).is_ok_and(|url| {
-        url.scheme() == "https"
-            && matches!(
-                url.host_str(),
-                Some("puppyrouter.com" | "www.puppyrouter.com")
-            )
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.port().is_none()
-            && url.query().is_none()
-            && url.fragment().is_none()
-    })
 }
 
 pub(crate) async fn inspect(state: &AppState, app: &AppType) -> Report {
@@ -465,7 +444,12 @@ fn check_native(
                 .as_str()
                 .is_some_and(|u| u.trim_end_matches('/') != expected.0.trim_end_matches('/'))
                 || model["apiKey"].as_str().is_some_and(|key| {
-                    key != expected.1 && !same_issued_key(&expected.0, key, &expected.1)
+                    !api_keys_match(
+                        model["baseUrl"].as_str().unwrap_or(&expected.0),
+                        key,
+                        &expected.0,
+                        &expected.1,
+                    )
                 })
         })
     {
@@ -600,9 +584,7 @@ fn check_workbuddy(row: &Provider, report: &mut Report) -> Result<(), Issue> {
     for model in expected {
         let url = inherited(model, "url");
         let key = inherited(model, "apiKey");
-        if !official_endpoint(&url)
-            || (key != saved_key && !same_issued_key(&url, &key, &saved_key))
-        {
+        if !official_endpoint(&url) || !api_keys_match(&url, &key, &url, &saved_key) {
             report.flag(Issue::SavedConfigInvalid);
         }
     }
@@ -667,7 +649,12 @@ fn check_desktop(report: &mut Report, expected: &(String, String)) -> Result<(),
     let actual = desktop::active_gateway_credentials()
         .map_err(|_| Issue::ReadFailed)?
         .ok_or(Issue::DesktopProfile)?;
-    report.credentials(&actual.base_url, &actual.api_key, expected);
+    if desktop::is_sealed_gateway_key(&actual.api_key) {
+        report.endpoint(&actual.base_url, &expected.0);
+        report.desktop_key_protected = true;
+    } else {
+        report.credentials(&actual.base_url, &actual.api_key, expected);
+    }
     Ok(())
 }
 

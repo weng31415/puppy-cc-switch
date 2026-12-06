@@ -87,6 +87,7 @@ export interface PuppyRouterApiKeyList {
 
 export interface PuppyRouterConfigReport {
   scope: "staged" | "direct" | "native" | "proxy" | "launch";
+  desktopKeyProtected?: boolean;
   issues: (
     | "ProviderMissing"
     | "ProviderNotCurrent"
