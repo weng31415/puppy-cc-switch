@@ -2,9 +2,12 @@ import {
   act,
   cleanup,
   fireEvent,
+  render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { PuppyRouterAccountBanner } from "@/components/puppyrouter/PuppyRouterAccountBanner";
@@ -19,7 +22,11 @@ import {
   type PuppyRouterConfigReport,
 } from "@/lib/api/puppyrouterAccount";
 import * as clipboard from "@/lib/clipboard";
-import { renderWithQueryClient } from "../utils/testQueryClient";
+import { puppyrouterAccountKeys } from "@/lib/query/puppyrouterAccount";
+import {
+  createTestQueryClient,
+  renderWithQueryClient,
+} from "../utils/testQueryClient";
 
 const signedIn = {
   loggedIn: true,
@@ -200,6 +207,78 @@ describe("PuppyRouter account interaction", () => {
       total: 1,
     });
   }
+
+  it("changes the cloud group and stays healthy without applying a key or restarting the client", async () => {
+    const user = userEvent.setup();
+    let group = "default";
+    signInForDiagnostics().mockImplementation(async () => ({
+      selectedTokenId: key.id,
+      keys: [{ ...key, active: true, providerKeyMatch: true, group }],
+      total: 1,
+    }));
+    vi.mocked(puppyrouterAccountApi.listGroups).mockResolvedValue(
+      ["default", "auto"].map((name) => ({ name, description: "", ratio: 1 })),
+    );
+    const change = vi
+      .spyOn(puppyrouterAccountApi, "updateApiKeyGroup")
+      .mockImplementation(async (tokenId, nextGroup) => {
+        group = nextGroup;
+        return { tokenId, group, crossGroupRetry: true };
+      });
+    vi.spyOn(puppyrouterAccountApi, "diagnoseConfig").mockResolvedValue({
+      scope: "direct",
+      issues: [],
+    });
+    const apply = vi.spyOn(puppyrouterAccountApi, "applyApiKey");
+    const repair = vi.spyOn(puppyrouterAccountApi, "reapplyConfig");
+    const changeProvider = vi.spyOn(providersApi, "switch");
+    const success = vi.spyOn(toast, "success");
+    const client = createTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PuppyRouterAccountBanner activeApp="codex" />
+      </QueryClientProvider>,
+    );
+
+    const menu = await screen.findByRole("button", {
+      name: "puppyrouterAccount.changeCloudGroup",
+    });
+    await waitFor(() => expect(menu).toBeEnabled());
+    await user.click(menu);
+    await user.click(await screen.findByRole("menuitem", { name: "auto" }));
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith(
+        "puppyrouterAccount.groupChangeSuccess",
+      ),
+    );
+    expect(change).toHaveBeenCalledWith(key.id, "auto");
+    expect(
+      client.getQueryData(puppyrouterAccountKeys.apiKeys("codex")),
+    ).toMatchObject({
+      selectedTokenId: key.id,
+      keys: [
+        {
+          id: key.id,
+          group: "auto",
+          crossGroupRetry: true,
+          active: true,
+          providerKeyMatch: true,
+        },
+      ],
+    });
+    await click("puppyrouterAccount.diagnose");
+    expect(
+      await screen.findByText("puppyrouterAccount.diagnoseHealthy"),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", {
+        name: "puppyrouterAccount.diagnoseFixLiveConfig",
+      }),
+    ).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+    expect(repair).not.toHaveBeenCalled();
+    expect(changeProvider).not.toHaveBeenCalled();
+  });
 
   it.each(["direct", "native", "launch", "proxy"] as const)(
     "reports only what was checked for %s",

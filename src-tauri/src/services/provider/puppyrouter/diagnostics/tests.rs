@@ -7,6 +7,7 @@ use serde_json::json;
 use std::{fs, sync::Arc};
 
 const KEY: &str = "sk-puppy-diagnosis-fixture";
+const ISSUED_KEY_FIXTURE: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 
 struct Fixture {
     state: AppState,
@@ -129,6 +130,97 @@ async fn actual_direct_and_router_writes_pass_then_drift_is_reported() {
         );
         controller::exit(&f.state, &app).await.unwrap();
         f.clean(&app, Scope::Direct).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn migrated_cloud_keys_do_not_require_rewriting_the_client() {
+    let f = Fixture::new().await;
+    let raw_key = ISSUED_KEY_FIXTURE;
+    let mut clients = vec![
+        (AppType::Claude, crate::config::get_claude_settings_path()),
+        (AppType::Codex, crate::codex_config::get_codex_config_path()),
+        (AppType::Gemini, crate::gemini_config::get_gemini_env_path()),
+        (
+            AppType::GrokBuild,
+            crate::grok_config::get_grok_config_path(),
+        ),
+        (
+            AppType::OpenCode,
+            crate::opencode_config::get_opencode_config_path().unwrap(),
+        ),
+    ];
+    if let Some(path) = desktop::get_status(&f.state.db, false)
+        .unwrap()
+        .profile_path
+    {
+        clients.push((AppType::ClaudeDesktop, path.into()));
+    }
+    for (app, path) in clients {
+        let id = provider_id(&app);
+        let row = f.state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+        let legacy = puppyrouter::with_api_key(&app, &row, raw_key).unwrap();
+        f.state.db.save_provider(&app, &legacy).unwrap();
+        f.enable(&app);
+        let before = fs::read(&path).unwrap();
+        let scope = if app.spec().additive {
+            Scope::Native
+        } else {
+            Scope::Direct
+        };
+        f.clean(&app, scope).await;
+
+        // Startup migrates the saved card to sk- form, leaving the enabled client untouched.
+        ProviderService::ensure_locked_puppyrouter_defaults(&f.state).unwrap();
+        let migrated = f.state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+        assert_eq!(
+            migrated.resolve_usage_credentials(&app).1,
+            format!("sk-{raw_key}")
+        );
+        f.clean(&app, scope).await;
+        assert!(!reapply(&f.state, app.clone()).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn only_an_official_relay_key_can_differ_by_its_prefix() {
+    let url = "https://puppyrouter.com/v1";
+    let raw = ISSUED_KEY_FIXTURE;
+    let prefixed = format!("sk-{raw}");
+    let check = |live_url: &str, key: &str, saved_url: &str, saved_key: &str| {
+        let mut report = Report::new(Scope::Direct);
+        report.credentials(live_url, key, &(saved_url.into(), saved_key.into()));
+        report.issues
+    };
+    assert!(check(
+        "https://www.puppyrouter.com/v1/",
+        &prefixed,
+        "https://www.puppyrouter.com/v1",
+        raw
+    )
+    .is_empty());
+    for other in [
+        "https://relay.invalid/v1",
+        "http://127.0.0.1:1234/v1",
+        "http://puppyrouter.com/v1",
+    ] {
+        assert_eq!(check(other, raw, other, &prefixed), [Issue::KeyMismatch]);
+    }
+    assert_eq!(
+        check(url, raw, "https://relay.invalid/v1", &prefixed),
+        [Issue::EndpointMismatch, Issue::KeyMismatch]
+    );
+    assert_eq!(
+        check(url, &raw.replacen('0', "X", 1), url, &prefixed),
+        [Issue::KeyMismatch]
+    );
+    for literal in ["PROXY_MANAGED", "${API_KEY}", "****cdef", &prefixed] {
+        assert_eq!(
+            check(url, literal, url, &format!("sk-{literal}")),
+            [Issue::KeyMismatch]
+        );
     }
 }
 

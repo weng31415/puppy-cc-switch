@@ -88,15 +88,27 @@ impl Report {
         }
     }
     fn credentials(&mut self, url: &str, key: &str, expected: &(String, String)) {
-        if url.trim_end_matches('/') != expected.0.trim_end_matches('/') {
+        let same_endpoint = url.trim_end_matches('/') == expected.0.trim_end_matches('/');
+        if !same_endpoint {
             self.flag(Issue::EndpointMismatch);
         }
         if key.is_empty() {
             self.flag(Issue::KeyMissing);
-        } else if key != expected.1 {
+        } else if key != expected.1 && !(same_endpoint && same_issued_key(url, key, &expected.1)) {
             self.flag(Issue::KeyMismatch);
         }
     }
+}
+
+// The relay accepts one optional sk- prefix on its 48-character alphanumeric keys.
+// Keep other credentials, including local gateway secrets and native references, literal.
+fn same_issued_key(url: &str, left: &str, right: &str) -> bool {
+    let left = left.strip_prefix("sk-").unwrap_or(left);
+    let right = right.strip_prefix("sk-").unwrap_or(right);
+    left.len() == 48
+        && left == right
+        && left.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && official_endpoint(url)
 }
 
 fn native_entry(app: &AppType, row: &mut Provider) -> Result<Option<Value>, AppError> {
@@ -452,7 +464,9 @@ fn check_native(
             model["baseUrl"]
                 .as_str()
                 .is_some_and(|u| u.trim_end_matches('/') != expected.0.trim_end_matches('/'))
-                || model["apiKey"].as_str().is_some_and(|k| k != expected.1)
+                || model["apiKey"].as_str().is_some_and(|key| {
+                    key != expected.1 && !same_issued_key(&expected.0, key, &expected.1)
+                })
         })
     {
         report.flag(Issue::SavedConfigInvalid);
@@ -584,7 +598,11 @@ fn check_workbuddy(row: &Provider, report: &mut Report) -> Result<(), Issue> {
             .to_owned()
     };
     for model in expected {
-        if !official_endpoint(&inherited(model, "url")) || inherited(model, "apiKey") != saved_key {
+        let url = inherited(model, "url");
+        let key = inherited(model, "apiKey");
+        if !official_endpoint(&url)
+            || (key != saved_key && !same_issued_key(&url, &key, &saved_key))
+        {
             report.flag(Issue::SavedConfigInvalid);
         }
     }
