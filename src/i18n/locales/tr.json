@@ -5429,7 +5429,7 @@
     "groupChangeSuccess": "{{name}} is now assigned to {{group}}",
     "groupChangeFailed": "Failed to change cloud group: {{error}}",
     "applyToApp": "Apply to {{app}}",
-    "appliedToApp": "{{app}} için seçildi",
+    "appliedToApp": "{{app}} için yeniden uygula",
     "manualApplyUnavailable": "Manual configuration required",
     "balance": "Balance",
     "balanceLoading": "Loading",
@@ -5482,6 +5482,9 @@
     "diagnoseFixCloudKey": "Apply cloud key",
     "diagnoseFixLiveConfig": "Write client config",
     "diagnoseFixFailed": "Fix failed",
+    "diagnoseRewriteSelected": "Seçili anahtarı yeniden yaz",
+    "diagnoseRewriteChanged": "Yapılandırma veya seçili anahtar değişti. Güncel tanılama sonucunu kontrol edin.",
+    "diagnoseRewritten": "Seçili anahtar istemci yapılandırmasına yazıldı.",
     "diagnoseRecheck": "Run again",
     "diagnoseManualOnly": "{{app}} requires manual provider configuration, so automatic diagnosis is not supported yet.",
     "diagnoseProviderMissing": "The PuppyRouter provider for {{app}} does not exist. Log in and apply an API key first.",
@@ -5549,6 +5552,9 @@
     }
   },
   "providerRestartNotice": {
+    "configTitle": "{{appName}} uygulamasını yeniden başlatın",
+    "configMessage": "Yapılandırma yazıldı. {{appName}} uygulamasını tamamen kapatıp yeniden açın, ardından buraya dönüp onaylayın.",
+    "restarted": "Yeniden başlattım",
     "title": "Sağlayıcı değiştirildi",
     "message": "{{provider}} seçildi ve yapılandırma kaydedildi. {{appName}} çalışıyorsa tamamen kapatıp yeniden açın.",
     "claude": "{{provider}} seçildi ve Claude Code ayarları güncellendi. Oturum eski kimlik bilgilerini kullanıyorsa Claude Code uygulamasını kapatıp yeniden açın.",

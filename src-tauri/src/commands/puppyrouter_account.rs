@@ -27,6 +27,7 @@ const CODEX_MODEL_CATALOG_LIMIT: usize = 200;
 const ACCOUNT_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const ACCOUNT_USER_AGENT: &str = "puppyrouter-app/1.0";
 const SESSION_EXPIRED_ERROR: &str = "PUPPYROUTER_SESSION_EXPIRED";
+static APPLY_KEY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1327,23 +1328,11 @@ pub async fn apply_puppyrouter_api_key(
 ) -> Result<PuppyRouterApplyKeyResult, String> {
     let target_app = parse_target_app(target_app)?;
     // Applying two selections at once must preserve both per-app choices.
-    static APPLY_KEY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = APPLY_KEY.lock().await;
 
     let session =
         read_session(state.inner())?.ok_or_else(|| "请先登录 PuppyRouter 账号。".to_string())?;
-    let client = http_client();
-    let (tokens, _) = fetch_all_tokens(state.inner(), &client, &session).await?;
-    let token = tokens
-        .into_iter()
-        .find(|token| token.id == token_id)
-        .ok_or_else(|| "找不到指定的 PuppyRouter API key。".to_string())?;
-
-    if !is_token_usable(&token) {
-        return Err("这个 PuppyRouter API key 当前不可用。".to_string());
-    }
-
-    let full_key = fetch_token_key(state.inner(), &client, &session, token_id).await?;
+    let (token, full_key) = fetch_usable_key(state.inner(), &session, token_id).await?;
     let provider =
         prepare_puppyrouter_provider_for_app(state.inner(), &target_app, &full_key).await?;
     if let Some(scope) = diagnostic_scope {
@@ -1355,11 +1344,7 @@ pub async fn apply_puppyrouter_api_key(
             return Err("配置或选中的密钥已更改，请重新诊断。".into());
         }
     }
-    if !read_session(state.inner())?.is_some_and(|current| {
-        current.user.id == session.user.id
-            && current.cookie_header == session.cookie_header
-            && current.logged_in_at == session.logged_in_at
-    }) {
+    if !session_is_current(state.inner(), &session)? {
         return Err("登录状态已更改，请重新选择密钥。".into());
     }
     ProviderService::update(state.inner(), target_app.clone(), None, provider)
@@ -1383,6 +1368,59 @@ pub async fn apply_puppyrouter_api_key(
         masked_key: display_puppyrouter_api_key(&token.key),
         group,
     })
+}
+
+fn session_is_current(state: &AppState, session: &StoredAccountSession) -> Result<bool, String> {
+    Ok(read_session(state)?.is_some_and(|current| {
+        current.user.id == session.user.id
+            && current.cookie_header == session.cookie_header
+            && current.logged_in_at == session.logged_in_at
+    }))
+}
+
+async fn fetch_usable_key(
+    state: &AppState,
+    session: &StoredAccountSession,
+    token_id: i64,
+) -> Result<(TokenItem, String), String> {
+    let client = http_client();
+    let (tokens, _) = fetch_all_tokens(state, &client, session).await?;
+    let token = tokens
+        .into_iter()
+        .find(|token| token.id == token_id)
+        .ok_or_else(|| "找不到指定的 PuppyRouter API key。".to_string())?;
+    if !is_token_usable(&token) {
+        return Err("这个 PuppyRouter API key 当前不可用。".to_string());
+    }
+    let key = fetch_token_key(state, &client, session, token_id).await?;
+    Ok((token, key))
+}
+
+#[tauri::command]
+pub async fn rewrite_selected_puppyrouter_key(
+    state: State<'_, AppState>,
+    target_app: String,
+    token_id: i64,
+    scope: puppyrouter::diagnostics::Scope,
+) -> Result<bool, String> {
+    let app = AppType::from_str(&target_app)?;
+    let state = state.inner().clone();
+    let _guard = APPLY_KEY.lock().await;
+    let session = read_session(&state)?.ok_or_else(|| "请先登录 PuppyRouter 账号。".to_string())?;
+    let (_, key) = fetch_usable_key(&state, &session, token_id).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // A sign-out or account switch must not overtake the verified file write.
+        let _login = ACTIVE_LOGIN.lock_recover();
+        if !session_is_current(&state, &session)?
+            || selected_token_for_app(&state, &app)?.map(|t| t.token_id) != Some(token_id)
+        {
+            return Ok(false);
+        }
+        puppyrouter::diagnostics::reapply_checked(&state, app, Some((scope, &key)))
+            .map_err(|_| "Could not rewrite the selected PuppyRouter key".to_string())
+    })
+    .await
+    .map_err(|_| "PuppyRouter configuration update interrupted".to_string())?
 }
 
 /// Return only findings. Client configuration can contain unrelated official login credentials.

@@ -56,8 +56,10 @@ import {
 } from "@/utils/displayCurrency";
 import { APP_ICON_MAP } from "@/config/appConfig";
 import { PUPPYROUTER_PROVIDER_IDS } from "@/utils/lockedProviders";
+import { useClientRestartNotice } from "@/contexts/ClientRestartContext";
 import {
   needsClientRestart,
+  routeChangeNeedsRestart,
   routeSwitchNotification,
 } from "@/utils/routeSwitchNotification";
 import { Badge } from "@/components/ui/badge";
@@ -98,6 +100,14 @@ interface DiagnoseResult {
   desktopKeyProtected?: boolean;
   selectedTokenId?: number;
   issues: DiagnoseIssue[];
+}
+
+function canRewriteSelectedKey(result: DiagnoseResult) {
+  return (
+    (result.scope === "direct" || result.scope === "native") &&
+    result.selectedTokenId != null &&
+    result.issues.length === 0
+  );
 }
 
 function localFix(
@@ -230,6 +240,7 @@ export function PuppyRouterAccountBanner({
   activeApp,
 }: PuppyRouterAccountBannerProps) {
   const { t, i18n } = useTranslation();
+  const showRestart = useClientRestartNotice();
   const queryClient = useQueryClient();
   const { data: localConfig } = useQuery({
     queryKey: ["providers", activeApp, "puppyrouterLiveConfig"],
@@ -283,8 +294,9 @@ export function PuppyRouterAccountBanner({
   const [diagnoseResult, setDiagnoseResult] = useState<DiagnoseResult | null>(
     null,
   );
-  const [fixingDiagnoseAction, setFixingDiagnoseAction] =
-    useState<DiagnoseFixAction | null>(null);
+  const [fixingDiagnoseAction, setFixingDiagnoseAction] = useState<
+    DiagnoseFixAction | "rewrite" | null
+  >(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const diagnoseGeneration = useRef(0);
   useEffect(() => {
@@ -622,6 +634,9 @@ export function PuppyRouterAccountBanner({
       const app = APP_ICON_MAP[activeApp].label;
       const scope =
         usage?.status === "success" ? keyUsageFor(usage.data) : undefined;
+      if (usage?.status === "success" && usage.data?.scope === "direct") {
+        showRestart({ app: activeApp });
+      }
       toast.success(
         t("puppyrouterAccount.syncSuccess", { name: result.name, app }),
         {
@@ -708,8 +723,8 @@ export function PuppyRouterAccountBanner({
     }
   };
 
-  const handleFixDiagnoseIssue = async (issue: DiagnoseIssue) => {
-    const action = issue.fixAction;
+  const handleFixDiagnoseIssue = async (issue: DiagnoseIssue | "rewrite") => {
+    const action = issue === "rewrite" ? "rewrite" : issue.fixAction;
     if (
       !action ||
       !diagnoseResult ||
@@ -721,6 +736,17 @@ export function PuppyRouterAccountBanner({
     const generation = diagnoseGeneration.current;
     setFixingDiagnoseAction(action);
     let attemptedWrite = false;
+    let waitingForRestart = false;
+    const confirmRestart = () => {
+      if (generation !== diagnoseGeneration.current) return;
+      waitingForRestart = showRestart({
+        app: activeApp,
+        onAcknowledged: () => {
+          if (generation === diagnoseGeneration.current)
+            void handleDiagnosePuppyRouterConfig();
+        },
+      });
+    };
     try {
       const fresh = await readDiagnosis(activeApp);
       if (generation !== diagnoseGeneration.current) return;
@@ -728,39 +754,41 @@ export function PuppyRouterAccountBanner({
       if (
         fresh.scope !== diagnoseResult.scope ||
         fresh.selectedTokenId !== diagnoseResult.selectedTokenId ||
-        !fresh.issues.some((i) => i.id === issue.id && i.fixAction === action)
+        (issue === "rewrite"
+          ? !canRewriteSelectedKey(fresh)
+          : !fresh.issues.some(
+              (i) => i.id === issue.id && i.fixAction === action,
+            ))
       )
         return;
 
       attemptedWrite = true;
-      if (action === "cloud") {
+      if (action === "rewrite") {
+        if (fresh.selectedTokenId == null) return;
+        const applied = await puppyrouterAccountApi.rewriteSelectedKey(
+          activeApp,
+          fresh.selectedTokenId,
+          fresh.scope,
+        );
+        if (generation !== diagnoseGeneration.current) return;
+        if (!applied) {
+          toast.info(t("puppyrouterAccount.diagnoseRewriteChanged"));
+          return;
+        }
+        if (fresh.scope === "direct") confirmRestart();
+        if (!waitingForRestart)
+          toast.success(t("puppyrouterAccount.diagnoseRewritten"));
+      } else if (action === "cloud") {
         if (fresh.selectedTokenId == null) return;
         await puppyrouterAccountApi.applyApiKey(
           fresh.selectedTokenId,
           activeApp,
           fresh.scope,
         );
-        if (
-          generation === diagnoseGeneration.current &&
-          fresh.scope === "direct" &&
-          needsClientRestart(activeApp)
-        ) {
-          toast.info(
-            t("mode.toast.restartHint", { app: APP_ICON_MAP[activeApp].label }),
-          );
-        }
+        if (fresh.scope === "direct") confirmRestart();
       } else if (action === "live") {
         const applied = await puppyrouterAccountApi.reapplyConfig(activeApp);
-        if (
-          applied &&
-          generation === diagnoseGeneration.current &&
-          fresh.scope === "direct" &&
-          needsClientRestart(activeApp)
-        ) {
-          toast.info(
-            t("mode.toast.restartHint", { app: APP_ICON_MAP[activeApp].label }),
-          );
-        }
+        if (applied && fresh.scope === "direct") confirmRestart();
       } else {
         const id = PUPPYROUTER_PROVIDER_IDS[activeApp];
         if (activeApp === "kimi" || activeApp === "copilot") {
@@ -769,10 +797,12 @@ export function PuppyRouterAccountBanner({
           const result = await providersApi.switch(
             id,
             activeApp,
-            issue.id === "ProviderNotCurrent",
+            issue !== "rewrite" && issue.id === "ProviderNotCurrent",
           );
           if (generation === diagnoseGeneration.current) {
             if (result?.route) {
+              if (routeChangeNeedsRestart(result.route, activeApp))
+                confirmRestart();
               toast.success(
                 routeSwitchNotification(
                   result.route,
@@ -781,13 +811,7 @@ export function PuppyRouterAccountBanner({
                   t,
                 ),
               );
-            } else if (needsClientRestart(activeApp)) {
-              toast.info(
-                t("mode.toast.restartHint", {
-                  app: APP_ICON_MAP[activeApp].label,
-                }),
-              );
-            }
+            } else confirmRestart();
           }
         }
       }
@@ -811,7 +835,7 @@ export function PuppyRouterAccountBanner({
               queryKey: puppyrouterAccountKeys.apiKeys(activeApp),
             }),
           ]);
-          if (generation === diagnoseGeneration.current)
+          if (!waitingForRestart && generation === diagnoseGeneration.current)
             await handleDiagnosePuppyRouterConfig();
         }
       } finally {
@@ -1404,6 +1428,21 @@ export function PuppyRouterAccountBanner({
           </div>
 
           <div className="flex flex-col-reverse gap-2 border-t border-border-default bg-muted/20 px-6 py-5 sm:flex-row sm:justify-end">
+            {diagnoseResult && canRewriteSelectedKey(diagnoseResult) && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleFixDiagnoseIssue("rewrite")}
+                disabled={isDiagnosing || fixingDiagnoseAction !== null}
+              >
+                {fixingDiagnoseAction === "rewrite" ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                )}
+                {t("puppyrouterAccount.diagnoseRewriteSelected")}
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"

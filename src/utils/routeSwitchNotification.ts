@@ -7,6 +7,17 @@ export function needsClientRestart(app: AppId): boolean {
   return ["codex", "gemini", "grokbuild", "claude-desktop"].includes(app);
 }
 
+export function routeChangeNeedsRestart(
+  result: RouteSwitchResult,
+  app: AppId,
+): boolean {
+  return (
+    result.kind !== "remembered" &&
+    result.clientConfigChanged &&
+    needsClientRestart(app)
+  );
+}
+
 /** Routing takes effect independently of client config loaded at startup. */
 export function routeSwitchNotification(
   result: RouteSwitchResult,
@@ -42,11 +53,7 @@ export function routeSwitchNotification(
       });
       break;
   }
-  if (
-    result.kind !== "remembered" &&
-    result.clientConfigChanged &&
-    needsClientRestart(app)
-  ) {
+  if (routeChangeNeedsRestart(result, app)) {
     message += t("mode.toast.clientConfigChanged", {
       app: APP_DISPLAY_NAME[app],
       defaultValue: "客户端配置也已更新；重启 {{app}} 以加载更新后的配置。",

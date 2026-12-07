@@ -26,7 +26,13 @@ import {
   useSwitchProviderMutation,
 } from "@/lib/query";
 import { usageKeys } from "@/lib/query/usage";
-import { routeSwitchNotification } from "@/utils/routeSwitchNotification";
+import {
+  needsClientRestart,
+  routeChangeNeedsRestart,
+  routeSwitchNotification,
+} from "@/utils/routeSwitchNotification";
+import { useClientRestartNotice } from "@/contexts/ClientRestartContext";
+import { restartNoticeProvider } from "@/utils/lockedProviders";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { openclawKeys } from "@/hooks/useOpenClaw";
 import { supportsOfficialProxyTakeover } from "@/utils/providerCapabilities";
@@ -42,9 +48,9 @@ import { appHas } from "@/config/appSpecs";
 export function useProviderActions(
   activeApp: AppId,
   isProxyTakeover?: boolean,
-  onDirectSwitch?: (app: AppId, providerId: string) => void,
 ) {
   const { t } = useTranslation();
+  const showRestart = useClientRestartNotice();
   const queryClient = useQueryClient();
 
   const addProviderMutation = useAddProviderMutation(activeApp);
@@ -225,7 +231,15 @@ export function useProviderActions(
 
       try {
         const result = await switchProviderMutation.mutateAsync(provider.id);
-        if (!result?.route) onDirectSwitch?.(activeApp, provider.id);
+        if (result?.route) {
+          if (routeChangeNeedsRestart(result.route, activeApp))
+            showRestart({ app: activeApp });
+        } else if (
+          needsClientRestart(activeApp) ||
+          restartNoticeProvider(activeApp, provider.id)
+        ) {
+          showRestart({ app: activeApp, provider: provider.name });
+        }
         await syncClaudePlugin(provider);
 
         // Surface switch warnings by code — a generic "backfill failed"
@@ -321,7 +335,7 @@ export function useProviderActions(
       syncClaudePlugin,
       activeApp,
       isProxyTakeover,
-      onDirectSwitch,
+      showRestart,
       t,
     ],
   );

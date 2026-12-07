@@ -312,7 +312,7 @@ describe("App integration with MSW", () => {
     expect(toastSuccessMock).toHaveBeenCalled();
   }, 10_000);
 
-  it("shows a dismissible restart notice for a direct built-in Gemini switch from the tray", async () => {
+  it("keeps the tray switch notice open until the user acknowledges restarting Gemini", async () => {
     setSettings({
       firstRunNoticeConfirmed: true,
       newLayoutNoticeConfirmed: true,
@@ -338,9 +338,11 @@ describe("App integration with MSW", () => {
     expect(
       within(dialog).getByText("providerRestartNotice.message"),
     ).toBeVisible();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(dialog).toBeVisible();
     fireEvent.click(
       within(dialog).getByRole("button", {
-        name: "providerRestartNotice.confirm",
+        name: "providerRestartNotice.restarted",
       }),
     );
     await waitFor(() => expect(dialog).not.toBeInTheDocument());

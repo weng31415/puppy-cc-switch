@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { PuppyRouterAccountBanner } from "@/components/puppyrouter/PuppyRouterAccountBanner";
+import { ClientRestartProvider } from "@/contexts/ClientRestartContext";
 import {
   puppyrouterAccountApi,
   providersApi,
@@ -236,7 +237,9 @@ describe("PuppyRouter account interaction", () => {
     const client = createTestQueryClient();
     render(
       <QueryClientProvider client={client}>
-        <PuppyRouterAccountBanner activeApp="codex" />
+        <ClientRestartProvider>
+          <PuppyRouterAccountBanner activeApp="codex" />
+        </ClientRestartProvider>
       </QueryClientProvider>,
     );
 
@@ -252,6 +255,9 @@ describe("PuppyRouter account interaction", () => {
       ),
     );
     expect(change).toHaveBeenCalledWith(key.id, "auto");
+    expect(
+      screen.queryByRole("button", { name: "providerRestartNotice.restarted" }),
+    ).toBeNull();
     expect(
       client.getQueryData(puppyrouterAccountKeys.apiKeys("codex")),
     ).toMatchObject({
@@ -301,7 +307,7 @@ describe("PuppyRouter account interaction", () => {
     },
   );
 
-  it("explains the encrypted Desktop key without claiming a match or offering to overwrite it", async () => {
+  it("explains the encrypted Desktop key without flagging it as a mismatch", async () => {
     const keys = signInForDiagnostics();
     const read = vi
       .spyOn(puppyrouterAccountApi, "diagnoseConfig")
@@ -408,6 +414,82 @@ describe("PuppyRouter account interaction", () => {
     expect(write).not.toHaveBeenCalled();
     expect(reapply).not.toHaveBeenCalled();
   });
+
+  it("rewrites a selected encrypted key on request and rechecks after restart acknowledgment", async () => {
+    signInForDiagnostics();
+    const read = vi
+      .spyOn(puppyrouterAccountApi, "diagnoseConfig")
+      .mockResolvedValue({
+        scope: "direct",
+        issues: [],
+        desktopKeyProtected: true,
+      });
+    const write = vi
+      .spyOn(puppyrouterAccountApi, "rewriteSelectedKey")
+      .mockResolvedValue(true);
+    renderWithQueryClient(
+      <ClientRestartProvider>
+        <PuppyRouterAccountBanner activeApp="claude-desktop" />
+      </ClientRestartProvider>,
+    );
+    await click("puppyrouterAccount.diagnose");
+    expect(write).not.toHaveBeenCalled();
+    await click("puppyrouterAccount.diagnoseRewriteSelected");
+    const confirm = await screen.findByRole("button", {
+      name: "providerRestartNotice.restarted",
+    });
+    expect(write).toHaveBeenCalledWith("claude-desktop", key.id, "direct");
+    fireEvent.keyDown(confirm, { key: "Escape" });
+    expect(confirm).toBeVisible();
+    const beforeAck = read.mock.calls.length;
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(read.mock.calls.length).toBeGreaterThan(beforeAck),
+    );
+    expect(write).toHaveBeenCalledOnce();
+    expect(
+      await screen.findByText("puppyrouterAccount.diagnoseDesktopKeyProtected"),
+    ).toBeVisible();
+  });
+
+  it.each(["selection", "mode", "unusable"] as const)(
+    "drops a manual rewrite if %s changes",
+    async (changed) => {
+      const keys = signInForDiagnostics();
+      const read = vi
+        .spyOn(puppyrouterAccountApi, "diagnoseConfig")
+        .mockResolvedValue({
+          scope: "direct",
+          issues: [],
+          desktopKeyProtected: true,
+        });
+      const write = vi.spyOn(puppyrouterAccountApi, "rewriteSelectedKey");
+      renderWithQueryClient(
+        <ClientRestartProvider>
+          <PuppyRouterAccountBanner activeApp="claude-desktop" />
+        </ClientRestartProvider>,
+      );
+      await click("puppyrouterAccount.diagnose");
+      if (changed === "mode")
+        read.mockResolvedValue({ scope: "proxy", issues: [] });
+      else
+        keys.mockResolvedValue({
+          selectedTokenId: changed === "selection" ? key.id + 1 : key.id,
+          total: 1,
+          keys: [
+            { ...key, providerKeyMatch: true, usable: changed !== "unusable" },
+          ],
+        });
+      await click("puppyrouterAccount.diagnoseRewriteSelected");
+      await waitFor(() =>
+        expect(
+          screen.queryByText("puppyrouterAccount.diagnoseRewriteSelected"),
+        ).toBeNull(),
+      );
+      expect(write).not.toHaveBeenCalled();
+      expect(screen.queryByText("providerRestartNotice.restarted")).toBeNull();
+    },
+  );
 
   it("repairs the active client from its saved card without switching its supplier", async () => {
     signInForDiagnostics();

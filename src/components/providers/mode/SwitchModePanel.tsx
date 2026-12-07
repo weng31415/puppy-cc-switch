@@ -28,9 +28,13 @@ import {
   useSetAutoFailoverEnabled,
 } from "@/lib/query/failover";
 import { useModeActions } from "@/hooks/useModeActions";
+import { useClientRestartNotice } from "@/contexts/ClientRestartContext";
 import { getRoutingReason } from "@/utils/routingReason";
 import { CODEX_OFFICIAL_PROVIDER_ID } from "@/utils/providerCapabilities";
-import { routeSwitchNotification } from "@/utils/routeSwitchNotification";
+import {
+  routeChangeNeedsRestart,
+  routeSwitchNotification,
+} from "@/utils/routeSwitchNotification";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -150,6 +154,7 @@ export function SwitchModePanel({
   const setStackMember = useSetProxyStackMember();
   const adoptCatalog = useAdoptCodexStackCatalog();
   const modeActions = useModeActions(app);
+  const showRestart = useClientRestartNotice();
   const desktopMessages = useDesktopConfigMessages(app === "claude-desktop");
 
   const [dialog, setDialog] = useState<ModeDialogState | null>(null);
@@ -223,6 +228,7 @@ export function SwitchModePanel({
   const rememberDefault = async (provider: Provider) => {
     try {
       const result = await proxyApi.setProxyRoute(app, provider.id);
+      if (routeChangeNeedsRestart(result, app)) showRestart({ app });
       await queryClient.invalidateQueries({ queryKey: ["providers", app] });
       toast.success(routeSwitchNotification(result, app, provider.name, t), {
         closeButton: true,

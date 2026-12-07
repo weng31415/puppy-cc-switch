@@ -234,6 +234,43 @@ fn only_an_official_relay_key_can_differ_by_its_prefix() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[serial_test::serial]
+async fn manual_rewrite_restores_the_verified_desktop_key_only_while_direct_and_current() {
+    if !desktop::is_supported_platform() {
+        return;
+    }
+    let f = Fixture::new().await;
+    let app = AppType::ClaudeDesktop;
+    f.stage(&app);
+    f.enable(&app);
+    let path = desktop::get_status(&f.state.db, false)
+        .unwrap()
+        .profile_path
+        .unwrap();
+    let mut profile: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    profile["inferenceGatewayApiKey"] = json!("__sealed__:v1:Zml4dHVyZQ==");
+    profile["userPreferenceFixture"] = json!("keep");
+    let protected = serde_json::to_vec(&profile).unwrap();
+    fs::write(&path, &protected).unwrap();
+    assert!(!reapply(&f.state, app.clone()).unwrap());
+    for unverified in [(Scope::Native, KEY), (Scope::Direct, "different-key")] {
+        assert!(!reapply_checked(&f.state, app.clone(), Some(unverified)).unwrap());
+    }
+    assert_eq!(fs::read(&path).unwrap(), protected);
+    assert!(reapply_checked(&f.state, app.clone(), Some((Scope::Direct, KEY))).unwrap());
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written["inferenceGatewayApiKey"], json!(KEY));
+    assert_eq!(written["userPreferenceFixture"], json!("keep"));
+    controller::enter_with_route(&f.state, &app, false, Some(provider_id(&app)))
+        .await
+        .unwrap();
+    let route = fs::read(&path).unwrap();
+    assert!(!reapply_checked(&f.state, app.clone(), Some((Scope::Direct, KEY))).unwrap());
+    assert_eq!(fs::read(&path).unwrap(), route);
+    controller::exit(&f.state, &app).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
 async fn claude_desktop_sealed_gateway_key_is_unverifiable_without_a_rewrite() {
     if !desktop::is_supported_platform() {
         return;

@@ -1,0 +1,25 @@
+{
+  "version": "4.0.42",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "诊断可识别旧格式密钥及 Claude Desktop 加密保存的密钥。",
+      "zh-TW": "診斷可識別舊格式金鑰及 Claude Desktop 加密儲存的金鑰。",
+      "en": "Diagnostics recognize legacy keys and encrypted Claude Desktop gateway keys.",
+      "ja": "診断が旧形式のキーと Claude Desktop の暗号化されたキーを認識します。"
+    },
+    {
+      "type": "improve",
+      "zh": "可从诊断结果重新写入所选密钥，按弹窗提示重启客户端后确认。",
+      "zh-TW": "可從診斷結果重新寫入所選金鑰，依提示重新啟動用戶端後確認。",
+      "en": "Reapply the selected key from diagnostics and confirm after restarting the named client.",
+      "ja": "診断からキーを再適用し、指定されたクライアントの再起動を確認できます。"
+    }
+  ],
+  "details": {
+    "zh": "在当前直连或已启用的原生配置中，打开「一键诊断」，点击「重新写入所选密钥」。如出现重启提示，完全退出并重新打开提示中点名的客户端，然后点击「我已重启」。仅切换同一把密钥的云端分组无需重启。",
+    "zh-TW": "在目前直連或已啟用的原生設定中，開啟診斷並點選「重新寫入所選金鑰」。如出現重新啟動提示，請完全結束並重新開啟指定的用戶端，再點選「我已重新啟動」。僅切換同一把金鑰的雲端群組無需重新啟動。",
+    "en": "Open diagnostics for an active direct client or an enabled native provider to rewrite the selected key. If prompted, fully quit and reopen the named client, then choose I’ve restarted. A cloud group change for the same key requires no client restart.",
+    "ja": "直結中または有効なネイティブ設定の診断から、選択中のキーを書き直せます。再起動を求められたら、表示されたクライアントを完全に終了して開き直し、「再起動しました」を押してください。同じキーのクラウドグループの切り替えに再起動は不要です。"
+  }
+}

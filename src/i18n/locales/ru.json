@@ -5429,7 +5429,7 @@
     "groupChangeSuccess": "{{name}} is now assigned to {{group}}",
     "groupChangeFailed": "Failed to change cloud group: {{error}}",
     "applyToApp": "Apply to {{app}}",
-    "appliedToApp": "Выбран для {{app}}",
+    "appliedToApp": "Применить к {{app}} ещё раз",
     "manualApplyUnavailable": "Manual configuration required",
     "balance": "Balance",
     "balanceLoading": "Loading",
@@ -5482,6 +5482,9 @@
     "diagnoseFixCloudKey": "Apply cloud key",
     "diagnoseFixLiveConfig": "Write client config",
     "diagnoseFixFailed": "Fix failed",
+    "diagnoseRewriteSelected": "Записать выбранный ключ повторно",
+    "diagnoseRewriteChanged": "Конфигурация или выбранный ключ изменились. Проверьте новый результат диагностики.",
+    "diagnoseRewritten": "Выбранный ключ записан в конфигурацию клиента.",
     "diagnoseRecheck": "Run again",
     "diagnoseManualOnly": "{{app}} requires manual provider configuration, so automatic diagnosis is not supported yet.",
     "diagnoseProviderMissing": "The PuppyRouter provider for {{app}} does not exist. Log in and apply an API key first.",
@@ -5549,6 +5552,9 @@
     }
   },
   "providerRestartNotice": {
+    "configTitle": "Перезапустите {{appName}}",
+    "configMessage": "Конфигурация записана. Полностью закройте и снова откройте {{appName}}, затем вернитесь сюда для подтверждения.",
+    "restarted": "Я перезапустил приложение",
     "title": "Провайдер переключён",
     "message": "Выбран {{provider}}, конфигурация сохранена. Если {{appName}} запущен, полностью закройте и снова откройте его.",
     "claude": "Выбран {{provider}}, настройки Claude Code обновлены. Если сеанс продолжает использовать старые учётные данные, закройте и снова откройте Claude Code.",

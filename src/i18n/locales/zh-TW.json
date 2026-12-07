@@ -5429,7 +5429,7 @@
     "groupChangeSuccess": "已將 {{name}} 的分組修改為 {{group}}",
     "groupChangeFailed": "修改雲端分組失敗：{{error}}",
     "applyToApp": "套用到 {{app}}",
-    "appliedToApp": "已為 {{app}} 選取",
+    "appliedToApp": "重新套用至 {{app}}",
     "manualApplyUnavailable": "需要手動設定",
     "balance": "餘額",
     "balanceLoading": "讀取中",
@@ -5482,6 +5482,9 @@
     "diagnoseFixCloudKey": "套用雲端 key",
     "diagnoseFixLiveConfig": "寫入用戶端設定",
     "diagnoseFixFailed": "修復失敗",
+    "diagnoseRewriteSelected": "重新寫入所選金鑰",
+    "diagnoseRewriteChanged": "設定或所選金鑰已變更，請查看最新診斷結果。",
+    "diagnoseRewritten": "已將所選金鑰寫入用戶端設定。",
     "diagnoseRecheck": "重新診斷",
     "diagnoseManualOnly": "{{app}} 需要手動設定供應商，暫不支援自動診斷。",
     "diagnoseProviderMissing": "{{app}} 的 PuppyRouter 供應商不存在，請先登入並套用一個 API key。",
@@ -5549,6 +5552,9 @@
     }
   },
   "providerRestartNotice": {
+    "configTitle": "重新啟動 {{appName}}",
+    "configMessage": "設定已寫入。請完全結束並重新開啟 {{appName}}，再回到這裡確認。",
+    "restarted": "我已重新啟動",
     "title": "已切換供應商",
     "message": "已切換至 {{provider}} 並寫入設定。若 {{appName}} 正在執行，請完全退出該用戶端後重新開啟。",
     "claude": "已切換至 {{provider}} 並更新 Claude Code 的設定。如果目前工作階段仍使用舊憑證，請退出並重新開啟 Claude Code。",

@@ -174,6 +174,17 @@ export const puppyrouterAccountApi = {
   async reapplyConfig(targetApp: string): Promise<boolean> {
     return invoke("reapply_puppyrouter_config", { targetApp });
   },
+  async rewriteSelectedKey(
+    targetApp: string,
+    tokenId: number,
+    scope: PuppyRouterConfigReport["scope"],
+  ): Promise<boolean> {
+    return invokePuppyRouterAccount("rewrite_selected_puppyrouter_key", {
+      targetApp,
+      tokenId,
+      scope,
+    });
+  },
   async getStatus(): Promise<PuppyRouterAccountStatus> {
     return await invokePuppyRouterAccount("get_puppyrouter_account_status");
   },

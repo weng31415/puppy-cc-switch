@@ -1593,6 +1593,7 @@ pub fn run() {
             commands::apply_puppyrouter_api_key,
             commands::diagnose_puppyrouter_config,
             commands::reapply_puppyrouter_config,
+            commands::rewrite_selected_puppyrouter_key,
             commands::get_settings,
             commands::save_settings,
             commands::has_codex_unify_history_backup,

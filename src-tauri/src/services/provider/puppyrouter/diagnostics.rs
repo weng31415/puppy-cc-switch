@@ -140,6 +140,14 @@ pub(crate) async fn inspect(state: &AppState, app: &AppType) -> Report {
 /// Read the current card and client under the same switch lock as the writer.
 /// A repair writes only the client; it must never save an old snapshot over the card.
 pub(crate) fn reapply(state: &AppState, app: AppType) -> Result<bool, AppError> {
+    reapply_checked(state, app, None)
+}
+
+pub(crate) fn reapply_checked(
+    state: &AppState,
+    app: AppType,
+    selected: Option<(Scope, &str)>,
+) -> Result<bool, AppError> {
     let _guard = if app.spec().route_mode {
         futures::executor::block_on(crate::mode::controller::lock_settled(state, &app))?
     } else {
@@ -163,8 +171,18 @@ pub(crate) fn reapply(state: &AppState, app: AppType) -> Result<bool, AppError> 
     {
         report.flag(issue);
     }
-    if !matches!(report.scope, Scope::Direct | Scope::Native)
-        || report.issues.is_empty()
+    if !matches!(report.scope, Scope::Direct | Scope::Native) {
+        return Ok(false);
+    }
+    if let Some((expected_scope, selected_key)) = selected {
+        let (url, saved_key) = row.resolve_usage_credentials(&app);
+        if report.scope != expected_scope
+            || !report.issues.is_empty()
+            || !api_keys_match(&url, &saved_key, &url, selected_key)
+        {
+            return Ok(false);
+        }
+    } else if report.issues.is_empty()
         || !report.issues.iter().all(|issue| {
             matches!(
                 issue,

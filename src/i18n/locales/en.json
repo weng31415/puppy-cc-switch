@@ -5429,7 +5429,7 @@
     "groupChangeSuccess": "{{name}} is now assigned to {{group}}",
     "groupChangeFailed": "Failed to change cloud group: {{error}}",
     "applyToApp": "Apply to {{app}}",
-    "appliedToApp": "Selected for {{app}}",
+    "appliedToApp": "Reapply to {{app}}",
     "manualApplyUnavailable": "Manual configuration required",
     "balance": "Balance",
     "balanceLoading": "Loading",
@@ -5482,6 +5482,9 @@
     "diagnoseFixCloudKey": "Apply cloud key",
     "diagnoseFixLiveConfig": "Write client config",
     "diagnoseFixFailed": "Fix failed",
+    "diagnoseRewriteSelected": "Rewrite selected key",
+    "diagnoseRewriteChanged": "The configuration or selected key changed. Check the latest diagnostic result.",
+    "diagnoseRewritten": "Selected key written to the client configuration.",
     "diagnoseRecheck": "Run again",
     "diagnoseManualOnly": "{{app}} requires manual provider configuration, so automatic diagnosis is not supported yet.",
     "diagnoseProviderMissing": "The PuppyRouter provider for {{app}} does not exist. Log in and apply an API key first.",
@@ -5549,6 +5552,9 @@
     }
   },
   "providerRestartNotice": {
+    "configTitle": "Restart {{appName}}",
+    "configMessage": "The configuration has been written. Fully quit and reopen {{appName}}, then return here to confirm.",
+    "restarted": "I’ve restarted",
     "title": "Provider switched",
     "message": "Switched to {{provider}} and saved the configuration. If {{appName}} is running, quit it completely and reopen it.",
     "claude": "Switched to {{provider}} and updated the Claude Code settings. If the current session still uses the previous credentials, quit and reopen Claude Code.",

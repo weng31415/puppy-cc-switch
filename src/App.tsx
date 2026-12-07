@@ -117,13 +117,10 @@ import { WhatsNewNotice } from "@/components/WhatsNewDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  ClientRestartProvider,
+  useClientRestartNotice,
+} from "@/contexts/ClientRestartContext";
+import { needsClientRestart } from "@/utils/routeSwitchNotification";
 import { restartNoticeProvider } from "@/utils/lockedProviders";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { HelpTip } from "@/components/ui/help-tip";
@@ -422,14 +419,7 @@ function App() {
   const isOpenClawView = activeApp === "openclaw" && isAppPage(currentView);
   const { data: openclawHealthWarnings = [] } =
     useOpenClawHealth(isOpenClawView);
-  const [restartNotice, setRestartNotice] = useState<{
-    app: AppId;
-    provider: string;
-  } | null>(null);
-  const showDirectRestartNotice = useCallback((app: AppId, id: string) => {
-    const provider = restartNoticeProvider(app, id);
-    if (provider) setRestartNotice({ app, provider });
-  }, []);
+  const showRestartNotice = useClientRestartNotice();
   const {
     addProvider,
     updateProvider,
@@ -440,7 +430,6 @@ function App() {
   } = useProviderActions(
     activeApp,
     isProxyRunning && isCurrentAppTakeoverActive,
-    showDirectRestartNotice,
   );
   const handleEnablePiProvider = async (
     provider: Provider,
@@ -548,12 +537,23 @@ function App() {
             await queryClient.invalidateQueries({
               queryKey: ["providers", event.appType],
             });
-            if (restartNoticeProvider(event.appType, event.providerId)) {
+            const provider = restartNoticeProvider(
+              event.appType,
+              event.providerId,
+            );
+            if (provider || needsClientRestart(event.appType)) {
               void proxyApi
                 .getAppMode(event.appType)
                 .then((mode) => {
-                  if (active && mode.mode === "direct")
-                    showDirectRestartNotice(event.appType, event.providerId);
+                  if (
+                    active &&
+                    mode.mode === "direct" &&
+                    mode.directProviderId === event.providerId
+                  )
+                    showRestartNotice({
+                      app: event.appType,
+                      provider: provider ?? undefined,
+                    });
                 })
                 .catch(() => {});
             }
@@ -597,7 +597,7 @@ function App() {
       active = false;
       unsubscribe?.();
     };
-  }, [queryClient]);
+  }, [queryClient, showRestartNotice]);
 
   useTauriEvent("universal-provider-synced", async () => {
     await queryClient.invalidateQueries({ queryKey: ["providers"] });
@@ -2111,35 +2111,6 @@ function App() {
         onCancel={() => setLaunchDashboardOpen(false)}
       />
 
-      <Dialog
-        open={Boolean(restartNotice)}
-        onOpenChange={(open) => {
-          if (!open) setRestartNotice(null);
-        }}
-      >
-        <DialogContent className="max-w-md" zIndex="top">
-          <DialogHeader>
-            <DialogTitle>{t("providerRestartNotice.title")}</DialogTitle>
-            <DialogDescription className="whitespace-pre-line">
-              {restartNotice &&
-                t(
-                  restartNotice.app === "claude"
-                    ? "providerRestartNotice.claude"
-                    : "providerRestartNotice.message",
-                  {
-                    provider: restartNotice.provider,
-                    appName: APP_DISPLAY_NAME[restartNotice.app],
-                  },
-                )}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button onClick={() => setRestartNotice(null)}>
-              {t("providerRestartNotice.confirm")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <DeepLinkImportDialog />
       <FirstRunNoticeDialog />
       <NewLayoutDialog />
@@ -2148,4 +2119,10 @@ function App() {
   );
 }
 
-export default App;
+export default function PuppyRouterApp() {
+  return (
+    <ClientRestartProvider>
+      <App />
+    </ClientRestartProvider>
+  );
+}

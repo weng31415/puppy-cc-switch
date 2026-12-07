@@ -10,11 +10,13 @@ import type { AppMode } from "@/types/proxy";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 
 import { needsClientRestart } from "@/utils/routeSwitchNotification";
+import { useClientRestartNotice } from "@/contexts/ClientRestartContext";
 
 /** 进入 / 离开路由和聚合模式。两个方向都先在确认框里确认，出错由确认框就地显示。 */
 export function useModeActions(app: AppId) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const showRestart = useClientRestartNotice();
   const [pending, setPending] = useState(false);
   const appName = APP_DISPLAY_NAME[app];
   const restartHint = needsClientRestart(app)
@@ -45,6 +47,7 @@ export function useModeActions(app: AppId) {
           mode === "stack",
           route,
         );
+        showRestart({ app });
         await refresh();
         toast.success(
           mode === "route"
@@ -66,7 +69,7 @@ export function useModeActions(app: AppId) {
         setPending(false);
       }
     },
-    [app, appName, refresh, restartHint, t],
+    [app, appName, refresh, restartHint, showRestart, t],
   );
 
   /**
@@ -89,6 +92,7 @@ export function useModeActions(app: AppId) {
         if (useProviderId && useProviderId !== directProviderId) {
           await providersApi.switch(useProviderId, app);
         }
+        showRestart({ app });
         await refresh();
         toast.success(
           [
@@ -106,7 +110,7 @@ export function useModeActions(app: AppId) {
         setPending(false);
       }
     },
-    [app, appName, refresh, restartHint, t],
+    [app, appName, refresh, restartHint, showRestart, t],
   );
 
   return { enter, exitToDirect, pending, restartHint };

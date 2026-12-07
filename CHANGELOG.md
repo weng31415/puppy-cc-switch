@@ -5,6 +5,11 @@ All notable changes to puppyrouter app will be documented in this file.
 The format is based on Keep a Changelog,
 and this project adheres to Semantic Versioning.
 
+## PuppyRouter Tool 4.0.42
+
+- Recognize legacy PuppyRouter relay keys and encrypted Claude Desktop gateway keys in diagnostics.
+- Reapply the selected key directly from diagnostics and acknowledge client restarts after configuration writes.
+
 ## PuppyRouter Tool 4.0.41
 
 - Restored the sidebar version shortcut for checking and installing updates in the app.
