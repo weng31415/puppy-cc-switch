@@ -80,9 +80,11 @@ fn startup_database_commands_yield_during_session_sync_contention() {
         None,
     );
     db.save_provider(&AppType::OpenCode, &provider).unwrap();
-    db.save_provider(&AppType::Claude, &provider).unwrap();
-    db.set_current_provider(&AppType::Claude, &provider.id)
-        .unwrap();
+    // Each command needs a cold current-provider cache to exercise database contention.
+    for app_type in [AppType::Claude, AppType::Codex] {
+        db.save_provider(&app_type, &provider).unwrap();
+        db.set_current_provider(&app_type, &provider.id).unwrap();
+    }
     let app = tauri::test::mock_builder()
         .manage(AppState::new(db.clone()))
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
@@ -98,7 +100,7 @@ fn startup_database_commands_yield_during_session_sync_contention() {
     let providers = query!(get_providers, "opencode".into());
     assert_eq!(providers[&provider.id].name, provider.name);
     assert_eq!(query!(get_current_provider, "claude".into()), provider.id);
-    let mode = query!(get_app_mode, "claude".into());
+    let mode = query!(get_app_mode, "codex".into());
     assert_eq!(mode.mode, "direct");
     assert_eq!(mode.direct_provider_id, Some(provider.id));
     assert!(query!(list_profiles).profiles.is_empty());
