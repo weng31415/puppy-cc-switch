@@ -1,0 +1,25 @@
+{
+  "version": "4.0.43",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "Codex 默认上下文提升到 512K。拉取模型列表后，缺少规格的模型也会使用此默认值。",
+      "zh-TW": "Codex 預設上下文提升到 512K。取得模型清單後，缺少規格的模型也會使用此預設值。",
+      "en": "Codex defaults to a 512K context window, including fetched models without a known window.",
+      "ja": "Codex の既定のコンテキスト長を 512K に変更しました。仕様が不明な取得済みモデルにも適用されます。"
+    },
+    {
+      "type": "fix",
+      "zh": "模型列表正确显示 512K，刷新后保留仍可用模型的自定义参数。",
+      "zh-TW": "模型清單正確顯示 512K，重新整理後保留仍可用模型的自訂參數。",
+      "en": "The model picker shows 512K correctly. Cloud refreshes retain custom settings for models that are still available.",
+      "ja": "モデル一覧に 512K を正しく表示し、クラウドから更新しても利用可能なモデルのカスタム設定を保持します。"
+    }
+  ],
+  "details": {
+    "zh": "检测到旧版 128K 配置时，可立即升级、稍后升级或保留 128K。选择稍后会在下次版本升级时应用。写入完成后请重启相关客户端。",
+    "zh-TW": "偵測到舊版 128K 設定時，可立即升級、稍後升級或保留 128K。選擇稍後會在下次版本升級時套用。寫入完成後請重新啟動相關用戶端。",
+    "en": "When legacy 128K settings are found, choose to upgrade now, defer until you install a newer version, or keep 128K. Restart the affected clients after the upgrade writes their settings.",
+    "ja": "旧 128K 設定が見つかった場合は、今すぐ更新するか、次のバージョンまで延期するか、128K を維持するかを選べます。設定の更新後は、対象クライアントを再起動してください。"
+  }
+}

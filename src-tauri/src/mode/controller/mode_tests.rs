@@ -5020,6 +5020,94 @@ async fn codex_stack_models_join_the_catalog_and_leave_with_it() {
 
 #[tokio::test]
 #[serial]
+async fn codex_defaults_apply_across_providers_and_modes() {
+    let _home = Home::new();
+    seed_codex("", None);
+    let catalog = json!({ "models": [{ "model": "gpt-6.3-astra" }] });
+    let puppy = codex_native(
+        "puppy",
+        "https://puppyrouter.com/v1",
+        "",
+        Some(catalog.clone()),
+    );
+    let other = codex_native("other", "https://other.example/v1", "", Some(catalog));
+    let state = state_with(AppType::Codex, &[puppy, other], "other").await;
+    use crate::services::provider::context_window::{decide, initialize, Action};
+    initialize(&state).unwrap();
+    assert!(decide(&state, Action::Check).unwrap());
+    decide(&state, Action::Apply).unwrap();
+
+    ProviderService::switch(&state, AppType::Codex, "puppy").unwrap();
+    assert_eq!(
+        codex_doc()["model_context_window"].as_integer(),
+        Some(512_000)
+    );
+    assert_eq!(
+        codex_doc()["model_auto_compact_token_limit"].as_integer(),
+        Some(460_800)
+    );
+    assert_eq!(codex_catalog()["models"][0]["context_window"], 512_000);
+    enter(&state, &AppType::Codex, true).await.unwrap();
+    assert_eq!(
+        codex_catalog()["models"][0]["auto_compact_token_limit"],
+        460_800
+    );
+    set_codex_member(&state, "other", true).await;
+    let stacked = codex_catalog();
+    assert_eq!(stacked["models"][0]["context_window"], 512_000);
+    assert!(codex_doc().get("model_context_window").is_none());
+    assert_eq!(stacked["models"][1]["context_window"], 512_000);
+    exit(&state, &AppType::Codex).await.unwrap();
+    ProviderService::switch(&state, AppType::Codex, "other").unwrap();
+    assert_eq!(codex_catalog()["models"][0]["context_window"], 512_000);
+    assert_eq!(
+        codex_doc()["model_context_window"].as_integer(),
+        Some(512_000)
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn codex_upgrade_while_attached_does_not_override_other_stack_windows() {
+    use crate::services::provider::context_window::{decide, initialize, Action};
+    let _home = Home::new();
+    seed_codex("", None);
+    let route = codex_native(
+        "a",
+        "https://a.example/v1",
+        "model_context_window = 128_000\nmodel_auto_compact_token_limit = 115_200\n",
+        Some(json!({"models":[{"model":"model-a"}]})),
+    );
+    let member = codex_native(
+        "b",
+        "https://b.example/v1",
+        "",
+        Some(json!({"models":[{"model":"model-b","contextWindow":200000}]})),
+    );
+    let state = state_with(AppType::Codex, &[route, member], "a").await;
+    enter(&state, &AppType::Codex, true).await.unwrap();
+    assert_eq!(
+        codex_doc()["model_context_window"].as_integer(),
+        Some(128000)
+    );
+    initialize(&state).unwrap();
+    decide(&state, Action::Apply).unwrap();
+    assert_eq!(
+        codex_doc()["model_context_window"].as_integer(),
+        Some(512000)
+    );
+    set_codex_member(&state, "b", true).await;
+    let doc = codex_doc();
+    assert!(doc.get("model_context_window").is_none());
+    assert!(doc.get("model_auto_compact_token_limit").is_none());
+    let catalog = codex_catalog();
+    assert_eq!(catalog["models"][0]["context_window"], 512000);
+    assert_eq!(catalog["models"][1]["context_window"], 200000);
+    exit(&state, &AppType::Codex).await.unwrap();
+}
+
+#[tokio::test]
+#[serial]
 async fn codex_custom_context_windows_survive_updates_and_restart() {
     let _home = Home::new();
     seed_codex("", None);

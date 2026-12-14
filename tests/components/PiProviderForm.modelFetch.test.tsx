@@ -597,6 +597,9 @@ describe("PiProviderForm model fetching", () => {
               example: {
                 api: "https://api.example.com/v1",
                 models: {
+                  "decimal-512": { limit: { context: 512000, output: 128000 } },
+                  "decimal-128": { limit: { context: 128000, output: 8192 } },
+                  "binary-256": { limit: { context: 262144, output: 8192 } },
                   "model-x": {
                     reasoning: true,
                     reasoning_options: [
@@ -656,6 +659,19 @@ describe("PiProviderForm model fetching", () => {
         }),
       );
     }
+
+    it("displays decimal and binary window sizes without confusing the output limit", async () => {
+      const user = userEvent.setup();
+      serveModels(["decimal-512", "decimal-128", "binary-256"]);
+      await fillCustomProvider(user, "pi");
+      await user.click(
+        screen.getByRole("button", { name: "providerForm.fetchModels" }),
+      );
+      const picker = within(await screen.findByRole("dialog"));
+      expect(await picker.findByText("512K")).toBeInTheDocument();
+      expect(picker.getByText("128K")).toBeInTheDocument();
+      expect(picker.getByText("256K")).toBeInTheDocument();
+    });
 
     it("adds checked models with models.dev metadata and removes unchecked ones", async () => {
       const user = userEvent.setup();

@@ -818,6 +818,7 @@ fn is_codex_catalog_model_id(model_id: &str) -> bool {
 fn fetched_models_to_codex_catalog(
     fetched_models: &[FetchedModel],
     preferred_model: Option<&str>,
+    saved_catalog: Option<&Value>,
 ) -> Option<Value> {
     let mut seen = std::collections::HashSet::new();
     let mut ids = Vec::new();
@@ -849,17 +850,44 @@ fn fetched_models_to_codex_catalog(
         ids.insert(0, preferred);
     }
 
+    // The cloud list determines availability. Keep local overrides only for exact
+    // model IDs still returned for this key, including an explicit context window.
+    let mut saved_rows = HashMap::new();
+    for row in saved_catalog
+        .and_then(|catalog| catalog.get("models"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(id) = row.get("model").and_then(Value::as_str) {
+            saved_rows.entry(id.trim()).or_insert(row);
+        }
+    }
     let models = ids
         .into_iter()
         .map(|id| {
-            json!({
-                "model": id,
-                "displayName": id,
-            })
+            if let Some(&saved) = saved_rows.get(id.as_str()) {
+                let mut row = saved.clone();
+                row["model"] = Value::String(id);
+                return row;
+            }
+            json!({ "model": id, "displayName": id })
         })
         .collect::<Vec<_>>();
 
-    Some(json!({ "models": models }))
+    let mut catalog = json!({ "models": models });
+    if let Some(saved) = saved_catalog {
+        if saved["officialSpeedTiers"] == true {
+            catalog["officialSpeedTiers"] = json!(true);
+        }
+        if let Some(model) = saved["autoReviewModel"]
+            .as_str()
+            .filter(|id| seen.contains(*id))
+        {
+            catalog["autoReviewModel"] = json!(model);
+        }
+    }
+    Some(catalog)
 }
 
 fn update_codex_model(config: &str, model: &str) -> Result<String, String> {
@@ -882,9 +910,11 @@ async fn refresh_codex_model_catalog_from_puppyrouter(
         &base_url, api_key, false, None, None, None, None,
     )
     .await?;
-    let Some(model_catalog) =
-        fetched_models_to_codex_catalog(&fetched_models, preferred_model.as_deref())
-    else {
+    let Some(model_catalog) = fetched_models_to_codex_catalog(
+        &fetched_models,
+        preferred_model.as_deref(),
+        provider.settings_config.get("modelCatalog"),
+    ) else {
         return Ok(());
     };
 
@@ -1423,6 +1453,20 @@ pub async fn rewrite_selected_puppyrouter_key(
     .map_err(|_| "PuppyRouter configuration update interrupted".to_string())?
 }
 
+#[tauri::command]
+pub async fn context_window_upgrade(
+    state: State<'_, AppState>,
+    action: crate::services::provider::context_window::Action,
+) -> Result<bool, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::services::provider::context_window::decide(&state, action)
+    })
+    .await
+    .map_err(|_| "Context window upgrade interrupted".to_string())?
+    .map_err(|_| "Could not update context windows".to_string())
+}
+
 /// Return only findings. Client configuration can contain unrelated official login credentials.
 #[tauri::command]
 pub async fn diagnose_puppyrouter_config(
@@ -1898,7 +1942,7 @@ mod tests {
             },
         ];
 
-        let catalog = fetched_models_to_codex_catalog(&models, Some("gpt-5.6-sol"))
+        let catalog = fetched_models_to_codex_catalog(&models, Some("gpt-5.6-sol"), None)
             .expect("non-empty models should produce catalog");
         let ids = catalog["models"]
             .as_array()
@@ -1915,13 +1959,37 @@ mod tests {
     }
 
     #[test]
+    fn fetched_models_to_codex_catalog_keeps_overrides_only_for_available_ids() {
+        let saved = json!({
+            "models": [
+                { "model": "gpt-6", "contextWindow": 128000, "displayName": "Custom" },
+                { "model": "gpt-5.5", "contextWindow": 64000 }
+            ],
+            "officialSpeedTiers": true,
+            "autoReviewModel": "gpt-5.5"
+        });
+        let models = ["gpt-6.3-astra", "gpt-6"].map(|id| FetchedModel {
+            id: id.to_string(),
+            owned_by: None,
+        });
+        let catalog =
+            fetched_models_to_codex_catalog(&models, Some("gpt-6"), Some(&saved)).unwrap();
+        assert_eq!(catalog["models"].as_array().unwrap().len(), 2);
+        assert_eq!(catalog["models"][0], saved["models"][0]);
+        assert_eq!(catalog["models"][1]["model"], "gpt-6.3-astra");
+        assert!(catalog["models"][1].get("contextWindow").is_none());
+        assert_eq!(catalog["officialSpeedTiers"], true);
+        assert!(catalog.get("autoReviewModel").is_none());
+    }
+
+    #[test]
     fn fetched_models_to_codex_catalog_ignores_blank_ids() {
         let models = vec![FetchedModel {
             id: "   ".to_string(),
             owned_by: None,
         }];
 
-        assert!(fetched_models_to_codex_catalog(&models, None).is_none());
+        assert!(fetched_models_to_codex_catalog(&models, None, None).is_none());
     }
 
     #[test]
@@ -1937,6 +2005,6 @@ mod tests {
             },
         ];
 
-        assert!(fetched_models_to_codex_catalog(&models, None).is_none());
+        assert!(fetched_models_to_codex_catalog(&models, None, None).is_none());
     }
 }

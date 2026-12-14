@@ -2153,6 +2153,89 @@ fn official_gpt_rows_honor_global_context_window_overrides() {
 }
 
 #[test]
+#[serial]
+fn codex_fallback_respects_official_manual_and_provider_windows() {
+    let _home = TestHome::new();
+    crate::settings::set_context_window_upgrade(crate::settings::ContextWindowUpgrade::Enabled)
+        .unwrap();
+    let config = r#"model_provider = "custom"
+[model_providers.custom]
+base_url = "https://puppyrouter.com/v1"
+"#;
+    let settings = json!({ "modelCatalog": { "models": [
+        { "model": "gpt-6.3-astra" },
+        { "model": "gpt-5.5" },
+        { "model": "manual", "contextWindow": 128000 }
+    ] } });
+    with_official_models(vec![official_gpt_row("gpt-5.5", "prompt")], || {
+        for profile in [
+            CodexCatalogToolProfile::NativeResponses,
+            CodexCatalogToolProfile::ProxyChat,
+        ] {
+            let catalog = plan_codex_model_catalog(&settings, config, profile)
+                .unwrap()
+                .catalog
+                .unwrap();
+            let stacked = codex_stack_third_party_rows(&CodexCatalogRow {
+                settings: &settings,
+                config_text: config,
+                profile,
+            })
+            .unwrap();
+            for rows in [catalog["models"].as_array().unwrap(), &stacked] {
+                assert_eq!(rows[0]["context_window"], 512_000);
+                assert_eq!(rows[0]["max_context_window"], 512_000);
+                assert_eq!(rows[0]["auto_compact_token_limit"], 460_800);
+                assert_eq!(rows[1]["context_window"], 272_000);
+                assert_eq!(rows[1]["max_context_window"], 872_000);
+                assert_eq!(rows[2]["context_window"], 128_000);
+                assert_eq!(rows[2]["auto_compact_token_limit"], 115_200);
+            }
+            let restored =
+                build_simplified_catalog_from_texts(config, &catalog.to_string()).unwrap();
+            assert!(restored["models"][0].get("contextWindow").is_none());
+            assert_eq!(restored["models"][2]["contextWindow"], 128_000);
+
+            let global = format!("model_context_window = 1000000\n{config}");
+            let overridden = plan_codex_model_catalog(&settings, &global, profile)
+                .unwrap()
+                .catalog
+                .unwrap();
+            for row in overridden["models"].as_array().unwrap() {
+                assert_eq!(row["context_window"], 1_000_000);
+                assert_eq!(row["auto_compact_token_limit"], 900_000);
+            }
+        }
+    });
+}
+
+#[test]
+#[serial]
+fn codex_fallback_applies_to_custom_endpoints_and_honors_decline() {
+    let _home = TestHome::new();
+    let config = r#"model_provider = "custom"
+[model_providers.custom]
+base_url = "https://puppyrouter.com.example.org/v1"
+[model_providers.inactive]
+base_url = "https://puppyrouter.com/v1"
+"#;
+    let catalog = || {
+        codex_single_model_catalog(
+            "gpt-6.3-astra",
+            config,
+            CodexCatalogToolProfile::NativeResponses,
+        )
+        .unwrap()
+    };
+    crate::settings::set_context_window_upgrade(crate::settings::ContextWindowUpgrade::Enabled)
+        .unwrap();
+    assert_eq!(catalog()["models"][0]["context_window"], 512_000);
+    crate::settings::set_context_window_upgrade(crate::settings::ContextWindowUpgrade::Declined)
+        .unwrap();
+    assert_eq!(catalog()["models"][0]["context_window"], 128_000);
+}
+
+#[test]
 fn gemini_context_windows_and_compaction_limits_agree_in_every_catalog_mode() {
     for profile in [
         CodexCatalogToolProfile::NativeResponses,

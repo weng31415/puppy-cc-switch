@@ -10,7 +10,7 @@ pub(crate) mod diagnostics;
 
 pub(crate) const BASE_URL: &str = "https://puppyrouter.com";
 
-fn official_endpoint(base: &str) -> bool {
+pub(crate) fn official_endpoint(base: &str) -> bool {
     url::Url::parse(base).is_ok_and(|url| {
         url.scheme() == "https"
             && matches!(
@@ -177,6 +177,12 @@ pub(crate) fn with_api_key(
     }
     let mut provider = existing.clone();
     let settings = &mut provider.settings_config;
+    if app.spec().additive
+        && super::context_window::defaults_enabled()
+        && existing.resolve_usage_credentials(app).1.trim().is_empty()
+    {
+        super::context_window::change_native(app, settings);
+    }
     let key_value = Value::String(key.to_string());
     let base = json!(format!("{BASE_URL}/v1"));
     match app {
@@ -372,7 +378,8 @@ pub(crate) fn default_provider(
         .unwrap_or("gpt-5.5");
     let base = format!("{BASE_URL}/v1");
     let key = &universal.api_key;
-    let native_model = json!({"id":model,"name":model,"input":["text"],"reasoning":false,"contextWindow":128000,"maxTokens":16384,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}});
+    let window = super::context_window::DEFAULT_WINDOW;
+    let native_model = json!({"id":model,"name":model,"input":["text"],"reasoning":false,"contextWindow":window,"maxTokens":16384,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}});
     let mut provider = match app {
         AppType::Claude | AppType::ClaudeDesktop => universal.to_claude_provider(),
         AppType::Codex => universal.to_codex_provider(),
@@ -399,25 +406,32 @@ pub(crate) fn default_provider(
                 json!({"config":crate::grok_config::build_puppyrouter_config(None, key)})
         }
         AppType::OpenCode => {
-            provider.settings_config = json!({"npm":"@ai-sdk/openai-compatible","name":"PuppyRouter","options":{"baseURL":base,"apiKey":key},"models":{model:{"name":model,"limit":{"context":128000,"output":16384}}}})
+            provider.settings_config = json!({"npm":"@ai-sdk/openai-compatible","name":"PuppyRouter","options":{"baseURL":base,"apiKey":key},"models":{model:{"name":model,"limit":{"context":window,"output":16384}}}})
         }
         AppType::OpenClaw => {
             provider.settings_config = json!({"baseUrl":base,"apiKey":key,"api":"openai-completions","models":[native_model]})
         }
         AppType::Hermes => {
-            provider.settings_config = json!({"name":"PuppyRouter","base_url":base,"api_key":key,"api_mode":"chat_completions","models":[{"id":model,"context_length":128000}],"model":model})
+            provider.settings_config = json!({"name":"PuppyRouter","base_url":base,"api_key":key,"api_mode":"chat_completions","models":[{"id":model,"context_length":window}],"model":model})
         }
         AppType::Pi | AppType::Omp => {
             provider.settings_config = json!({"baseUrl":base,"apiKey":key,"api":"openai-completions","models":[native_model]})
         }
         AppType::Mcode | AppType::Dsh => {
-            provider.settings_config = json!({"name":"PuppyRouter","kind":"custom","enabled":true,"api":"openai-completions","options":{"baseURL":base,"apiKey":key},"models":{model:{"name":model,"limit":{"context":128000,"output":16384}}}})
+            provider.settings_config = json!({"name":"PuppyRouter","kind":"custom","enabled":true,"api":"openai-completions","options":{"baseURL":base,"apiKey":key},"models":{model:{"name":model,"limit":{"context":window,"output":16384}}}})
         }
         AppType::Kimi => {
-            provider.settings_config = json!({"provider":{"type":"openai","base_url":base,"api_key":key},"models":{model:{"model":model,"max_context_size":128000,"capabilities":["tool_use"]}}})
+            provider.settings_config = json!({"provider":{"type":"openai","base_url":base,"api_key":key},"models":{model:{"model":model,"max_context_size":window,"capabilities":["tool_use"]}}})
         }
         AppType::Copilot => {
-            provider.settings_config = json!({"provider":{"type":"openai","baseUrl":base,"apiKey":key},"models":[{"id":model,"maxContextWindowTokens":128000}]})
+            provider.settings_config = json!({
+                "provider": {"type":"openai","baseUrl":base,"apiKey":key},
+                "models": [{
+                    "id": model,
+                    "maxContextWindowTokens": window,
+                    "maxPromptTokens": super::context_window::COPILOT_PROMPT
+                }]
+            })
         }
         AppType::WorkBuddy => {
             provider.settings_config = json!({"vendor":"PuppyRouter","url":format!("{base}/chat/completions"),"apiKey":key,"models":[{"id":model,"supportsToolCall":true}]})

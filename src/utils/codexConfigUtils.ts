@@ -1500,7 +1500,9 @@ export const extractCodexMultiAgentV2Total = (
 // ========== Codex top-level integer field utils ==========
 
 const tomlTopLevelIntPattern = (field: string) =>
-  new RegExp(`^\\s*${field}\\s*=\\s*(\\d+)\\s*(?:#.*)?$`);
+  new RegExp(
+    `^(\\s*(?:${field}|"${field}"|'${field}')\\s*=\\s*)\\+?(\\d(?:_?\\d)*)(\\s*(?:#.*)?)$`,
+  );
 
 const findTopLevelIntMatch = (
   lines: string[],
@@ -1511,7 +1513,7 @@ const findTopLevelIntMatch = (
   for (let i = 0; i < topLevelEndIndex; i += 1) {
     const m = lines[i].match(pattern);
     if (m) {
-      return { index: i, value: Number(m[1]) };
+      return { index: i, value: Number(m[2].replace(/_/g, "")) };
     }
   }
   return undefined;
@@ -1547,7 +1549,10 @@ export const setCodexTopLevelInt = (
   const replacementLine = `${fieldName} = ${value}`;
 
   if (existing) {
-    lines[existing.index] = replacementLine;
+    lines[existing.index] = lines[existing.index].replace(
+      tomlTopLevelIntPattern(fieldName),
+      (_, prefix, _digits, suffix) => `${prefix}${value}${suffix}`,
+    );
     return finalizeTomlText(lines);
   }
 

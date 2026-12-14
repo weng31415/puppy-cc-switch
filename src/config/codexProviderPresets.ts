@@ -2429,7 +2429,7 @@ requires_openai_auth = true`,
         model: "tc-code-latest",
         displayName: "Auto",
         // Auto 的窗口只有官方 OpenClaw 接入页给出（1823/130062、
-        // 1300/81503）：196608；不写则后端回落 128K 默认值
+        // 1300/81503）：196608，按模型模式使用这里的明确规格。
         contextWindow: 196608,
         reasoningLevels: ["none", "high"],
       },
@@ -2523,7 +2523,7 @@ requires_openai_auth = true`,
         model: "auto",
         displayName: "Auto",
         // Auto 的窗口只有官方 OpenClaw 接入页给出（1823/130062、
-        // 1300/81503）：196608；不写则后端回落 128K 默认值
+        // 1300/81503）：196608，按模型模式使用这里的明确规格。
         contextWindow: 196608,
         reasoningLevels: ["none", "high"],
       },
@@ -2604,7 +2604,7 @@ requires_openai_auth = true`,
         model: "auto",
         displayName: "Auto",
         // Auto 的窗口只有官方 OpenClaw 接入页给出（1823/130062、
-        // 1300/81503）：196608；不写则后端回落 128K 默认值
+        // 1300/81503）：196608，按模型模式使用这里的明确规格。
         contextWindow: 196608,
         reasoningLevels: ["high"],
       },
@@ -2739,7 +2739,7 @@ requires_openai_auth = true`,
         model: "auto",
         displayName: "Auto",
         // Auto 的窗口只有官方 OpenClaw 接入页给出（1823/130062、
-        // 1300/81503）：196608；不写则后端回落 128K 默认值
+        // 1300/81503）：196608，按模型模式使用这里的明确规格。
         contextWindow: 196608,
         reasoningLevels: ["none", "high"],
       },
@@ -2844,7 +2844,7 @@ requires_openai_auth = true`,
         model: "auto",
         displayName: "Auto",
         // Auto 的窗口只有官方 OpenClaw 接入页给出（1823/130062、
-        // 1300/81503）：196608；不写则后端回落 128K 默认值
+        // 1300/81503）：196608，按模型模式使用这里的明确规格。
         contextWindow: 196608,
         reasoningLevels: ["high"],
       },
@@ -2892,7 +2892,7 @@ requires_openai_auth = true`,
         model: "auto",
         displayName: "Auto",
         // Auto 的窗口只有官方 OpenClaw 接入页给出（1823/130062、
-        // 1300/81503）：196608；不写则后端回落 128K 默认值
+        // 1300/81503）：196608，按模型模式使用这里的明确规格。
         contextWindow: 196608,
         reasoningLevels: ["none", "high"],
       },

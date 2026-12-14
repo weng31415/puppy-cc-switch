@@ -871,7 +871,7 @@ export function WorkBuddyProviderForm({
                                       ),
                                     })
                                   }
-                                  placeholder="128000"
+                                  placeholder="512000"
                                 />
                               </div>
                               <div className="space-y-2">

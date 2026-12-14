@@ -462,6 +462,21 @@ describe("resolveModelMetadata", () => {
     expect(resolve("gpt-6-astra", "https://relay.example.com/v1")).toBe(
       GPT_CONTEXT_WINDOW_CAP,
     );
+    const codex = {
+      baseUrl: "https://relay.example.com/v1",
+      modelsDev: openai,
+      providerWindow: 512000,
+    };
+    expect(resolveModelMetadata("gpt-6-astra", codex)?.contextWindow).toBe(
+      512000,
+    );
+    expect(resolveModelMetadata("gpt-4o", codex)?.contextWindow).toBe(128000);
+    expect(
+      resolveModelMetadata("gpt-6-astra", {
+        ...codex,
+        baseUrl: "https://api.openai.com/v1",
+      })?.contextWindow,
+    ).toBe(1050000);
     expect(resolve("openai/GPT-6-Astra", "https://relay.example.com/v1")).toBe(
       GPT_CONTEXT_WINDOW_CAP,
     );

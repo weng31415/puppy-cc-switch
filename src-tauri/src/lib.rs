@@ -1285,6 +1285,9 @@ pub fn run() {
             if let Err(error) = crate::services::ProviderService::ensure_locked_puppyrouter_defaults(&app_state) {
                 log::error!("Unable to initialize PuppyRouter providers: {error}");
             }
+            if crate::services::provider::context_window::initialize(&app_state).is_err() {
+                log::warn!("Context window upgrade pending; retry on next launch");
+            }
             app.manage(app_state);
             app.manage(services::kimi_oauth::KimiOAuthManager::default());
 
@@ -1582,6 +1585,7 @@ pub fn run() {
             commands::reveal_app_log_file,
             commands::read_live_provider_settings,
             commands::get_puppyrouter_account_status,
+            commands::context_window_upgrade,
             commands::get_puppyrouter_account_balance,
             commands::begin_puppyrouter_account_login,
             commands::poll_puppyrouter_account_login,

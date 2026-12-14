@@ -617,6 +617,73 @@ async fn fresh_cards_require_a_saved_key_and_never_repair_the_client() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[serial_test::serial]
+async fn context_upgrade_updates_the_nine_native_profiles_without_switching_keys() {
+    use crate::services::provider::context_window::{decide, initialize, Action};
+    let f = Fixture::new().await;
+    let apps = [
+        AppType::OpenCode,
+        AppType::OpenClaw,
+        AppType::Hermes,
+        AppType::Pi,
+        AppType::Omp,
+        AppType::Mcode,
+        AppType::Dsh,
+        AppType::Kimi,
+        AppType::Copilot,
+    ];
+    let read = |app: &AppType| {
+        let mut row = f
+            .state
+            .db
+            .get_provider_by_id(provider_id(app), app)
+            .unwrap()
+            .unwrap();
+        let live = if *app == AppType::Dsh {
+            crate::dsh_config::get_providers()
+                .unwrap()
+                .shift_remove(&row.id)
+        } else {
+            native_entry(app, &mut row).unwrap()
+        };
+        (row.settings_config, live.unwrap())
+    };
+    for app in &apps {
+        let mut row = f.stage(app);
+        let new = row.settings_config.to_string();
+        assert!(new.contains("512000"), "{app:?}");
+        row.settings_config = serde_json::from_str(&new.replace("512000", "128000")).unwrap();
+        if *app == AppType::Copilot {
+            let model = row.settings_config["models"][0].as_object_mut().unwrap();
+            assert_eq!(model.remove("maxPromptTokens"), Some(json!(495616)));
+        }
+        f.state.db.save_provider(app, &row).unwrap();
+        if matches!(app, AppType::Kimi | AppType::Copilot) {
+            ProviderService::add_to_live_config(&f.state, app.clone(), &row.id).unwrap();
+        } else {
+            f.enable(app);
+        }
+    }
+    initialize(&f.state).unwrap();
+    assert!(decide(&f.state, Action::Check).unwrap());
+    let before = apps.each_ref().map(read);
+    decide(&f.state, Action::Apply).unwrap();
+    for (app, (saved, live)) in apps.iter().zip(before) {
+        let (next_saved, next_live) = read(app);
+        assert!(live.to_string().contains("128000"), "{app:?}");
+        for (source, old, new) in [("saved", saved, next_saved), ("live", live, next_live)] {
+            let mut expected: Value =
+                serde_json::from_str(&old.to_string().replace("128000", "512000")).unwrap();
+            if *app == AppType::Copilot {
+                expected["models"][0]["maxPromptTokens"] = json!(495616);
+            }
+            assert!(expected == new, "unexpected change in {app:?} {source}");
+        }
+        f.clean(app, Scope::Native).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
 async fn every_writable_client_round_trips_drift_without_changing_the_saved_card() {
     let f = Fixture::new().await;
     for app in AppType::all().filter(|a| *a != AppType::Agy) {

@@ -51,6 +51,15 @@
     "retry": "Erneut versuchen",
     "required": "erforderlich"
   },
+  "contextUpgrade": {
+    "title": "Kontextfenster auf 512K erhöhen?",
+    "body": "In Codex oder in PuppyRouter-Profilen anderer Clients wurden 128K erkannt. Wir empfehlen 512K. „Später“ oder Schließen aktiviert die Umstellung beim nächsten Versionsupdate. „128K behalten“ überspringt sie dauerhaft.",
+    "apply": "512K nutzen (empfohlen)",
+    "decline": "128K behalten",
+    "later": "Später",
+    "applied": "Kontextfenster aktualisiert. Betroffene Clients neu starten.",
+    "failed": "Aktualisierung unvollständig. Bitte erneut versuchen."
+  },
   "firstRunNotice": {
     "title": "Willkommen bei puppyrouter app",
     "bodyDefault": "Mit puppyrouter app wechseln Sie mit einem Klick zwischen mehreren Anbietern für Claude Code / Codex / Gemini CLI. Wenn Sie diese Tools bereits konfiguriert hatten, hat puppyrouter app Ihre bestehende Einrichtung als Anbieter mit dem Namen „default“ gespeichert, sodass keine Ihrer bisherigen Konfigurationen verloren geht.",
@@ -1928,7 +1937,7 @@
     "fetchModelsSuccess": "{{count}} Modelle gefunden",
     "modelMetadataFilled": "Kontextfenster und weitere Parameter für {{model}} wurden ergänzt (Quelle: {{source}}). Bitte prüfen Sie sie noch einmal.",
     "modelMetadataFilledMany": "Kontextfenster und weitere Parameter für {{count}} Modelle wurden ergänzt (Quelle: {{source}}). Bitte prüfen Sie sie noch einmal.",
-    "gptContextWindowHint": "GPT bei Relays stammt meist aus ChatGPT-Abonnements, deren Fenster nur 272K beträgt. Ein größeres Fenster verzögert die Komprimierung, bis der Upstream die Anfrage ablehnt und der Durchgang fehlschlägt; nutzen Sie es nur, wenn dieser Anbieter es unterstützt.",
+    "gptContextWindowHint": "Einige GPT-Dienste haben ein Kontextfenster von 272K. Prüfen Sie, ob der Dienst die gewählte Größe unterstützt, damit Anfragen das Limit vor der automatischen Komprimierung einhalten.",
     "modelMetadataSourcePreset": "Preset",
     "modelMetadataSourceBoth": "Preset und models.dev",
     "modelPicker": {
@@ -2181,8 +2190,8 @@
     "promptCacheRoutingEnabled": "Aktiviert",
     "promptCacheRoutingDisabled": "Deaktiviert",
     "promptCacheRoutingHint": "Auto: prompt_cache_key nur an bekannt kompatible Upstreams senden. Ein: für andere kompatible Gateways. Aus: vermeidet 400-Fehler bei strengen Gateways, die unbekannte Felder ablehnen.",
-    "contextWindow1M": "1M-Kontextfenster",
-    "contextWindowPlaceholder": "z. B. 128000",
+    "providerContextWindow": "Kontextfenster des Anbieters",
+    "contextWindowPerModel": "Je Modell",
     "autoCompactLimit": "Limit für automatische Komprimierung",
     "autoCompactLimitPlaceholder": "z. B. 90000",
     "defaultModelLabel": "Standardmodell",
@@ -2206,7 +2215,7 @@
     "officialSpeedTiersLabel": "Offizielle Fast-Stufe beibehalten",
     "officialSpeedTiersHint": "Behält die offizielle Fast-Geschwindigkeitsstufe bei GPT-Modellen in der Modellliste bei, sodass die Wahl von Fast in Codex service_tier=priority sendet. Nur Relays, die an offizielle ChatGPT-Konten weiterleiten (z. B. CPA), akzeptieren das, und es verbraucht das Kontingent schneller; andere Upstreams lehnen es eventuell ab oder berechnen einen höheren Preis. Nach dem Aktivieren gilt eine unter der offiziellen Karte getroffene Fast-Wahl sofort für diesen Anbieter. Wird im Aggregationsmodus nicht verwendet. Starten Sie Codex nach der Änderung neu.",
     "modelListHint": "Starten Sie Codex nach Änderungen neu.",
-    "modelListDefaultHelp": "Diese Modelle erscheinen im /model-Menü von Codex; die erste Zeile ist das Standardmodell. Zeilen, die nach einem offiziellen GPT-Modell benannt sind, verwenden den offiziellen Eintrag; ihr Anzeigename, Fenster und Reasoning-Stufen werden ignoriert.",
+    "modelListDefaultHelp": "Die erste Zeile ist das Standardmodell im Codex-Menü /model. Anbieter verwenden standardmäßig 512K. „Je Modell“ verwendet die Werte der Zeilen und bei leeren Feldern den Katalog.",
     "addCatalogModel": "Manuell hinzufügen",
     "modelListTitle": "Modelle",
     "stackModelDefaultHelp": "Diese Modelle erscheinen im /model-Menü von Codex, und die Auswahl eines Modells sendet Anfragen direkt an diesen Anbieter. Die erste Zeile ist das Standardmodell, das verwendet wird, solange dieser Anbieter der Standard ist.",

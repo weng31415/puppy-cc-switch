@@ -29,10 +29,12 @@ const FILLED_TOAST_ID = "model-metadata-filled";
 export function useModelMetadataFill({
   baseUrl,
   presets,
+  providerWindow,
   prefetch,
 }: {
   baseUrl: string;
   presets: () => readonly PresetModelSource[];
+  providerWindow?: number;
   prefetch: boolean;
 }) {
   const { t } = useTranslation();
@@ -44,6 +46,7 @@ export function useModelMetadataFill({
 
   const baseUrlRef = useLatestRef(baseUrl);
   const presetsRef = useLatestRef(presets);
+  const providerWindowRef = useLatestRef(providerWindow);
 
   const pending = useRef<{
     models: Set<string>;
@@ -109,6 +112,7 @@ export function useModelMetadataFill({
         resolveModelMetadata(modelId, {
           baseUrl: options?.baseUrl || baseUrlRef.current,
           presets: presetsRef.current(),
+          providerWindow: providerWindowRef.current,
           modelsDev,
         });
       const run = (metadata: ResolvedModelMetadata | null) => {
@@ -127,6 +131,6 @@ export function useModelMetadataFill({
           // 离线或 models.dev 不可用：保持预设值补过的样子。
         });
     },
-    [baseUrlRef, notify, presetsRef, queryClient],
+    [baseUrlRef, notify, presetsRef, providerWindowRef, queryClient],
   );
 }

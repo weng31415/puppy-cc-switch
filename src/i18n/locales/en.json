@@ -51,6 +51,15 @@
     "retry": "Retry",
     "required": "required"
   },
+  "contextUpgrade": {
+    "title": "Upgrade to a 512K context window?",
+    "body": "We found 128K windows in Codex or PuppyRouter profiles in other clients. We recommend 512K. Choosing Later or closing this dialog schedules the upgrade for the next release. Keep 128K skips this upgrade permanently.",
+    "apply": "Use 512K (recommended)",
+    "decline": "Keep 128K",
+    "later": "Later",
+    "applied": "Context windows updated. Restart the affected clients.",
+    "failed": "The context window update is incomplete. Please retry."
+  },
   "firstRunNotice": {
     "title": "Welcome to puppyrouter app",
     "bodyDefault": "puppyrouter app lets you switch between multiple Claude Code / Codex / Gemini CLI providers with a single click. If you already had these tools configured, puppyrouter app has saved your existing setup as a provider named “default” so none of your previous configuration is lost.",
@@ -1928,7 +1937,7 @@
     "fetchModelsSuccess": "Found {{count}} models",
     "modelMetadataFilled": "Filled in context window and other parameters for {{model}} (source: {{source}}). Please double-check.",
     "modelMetadataFilledMany": "Filled in context window and other parameters for {{count}} models (source: {{source}}). Please double-check.",
-    "gptContextWindowHint": "GPT on relays usually comes from ChatGPT subscriptions, whose window is only 272K. A larger window delays compaction until the upstream rejects the request and the turn fails; only use it if this provider supports it.",
+    "gptContextWindowHint": "Some GPT services have a 272K context window. Check that this service supports the chosen size so requests fit before auto-compaction runs.",
     "modelMetadataSourcePreset": "preset",
     "modelMetadataSourceBoth": "preset and models.dev",
     "modelPicker": {
@@ -2181,8 +2190,8 @@
     "promptCacheRoutingEnabled": "Enabled",
     "promptCacheRoutingDisabled": "Disabled",
     "promptCacheRoutingHint": "Auto: send prompt_cache_key only to known-compatible upstreams. On: for other compatible gateways. Off: avoid 400s from strict gateways that reject unknown fields.",
-    "contextWindow1M": "1M Context Window",
-    "contextWindowPlaceholder": "e.g., 128000",
+    "providerContextWindow": "Provider context window",
+    "contextWindowPerModel": "Per model",
     "autoCompactLimit": "Auto Compact Limit",
     "autoCompactLimitPlaceholder": "e.g., 90000",
     "defaultModelLabel": "Default Model",
@@ -2206,7 +2215,7 @@
     "officialSpeedTiersLabel": "Keep official Fast tier",
     "officialSpeedTiersHint": "Keeps the official Fast speed tier on GPT models in the model list, so choosing Fast in Codex sends service_tier=priority. Only relays that forward to official ChatGPT accounts (such as CPA) accept it, and it uses quota faster; other upstreams may reject it or bill it at a higher price. Once on, a Fast choice you made under the official card takes effect on this provider right away. Not used in aggregation mode. Restart Codex after changing it.",
     "modelListHint": "Restart Codex after changes.",
-    "modelListDefaultHelp": "These models appear in Codex's /model menu; the first row is the default model. Rows named after an official GPT model use the official entry, so their display name, window and reasoning levels are ignored.",
+    "modelListDefaultHelp": "These models appear in the Codex /model menu. The first row is the default. Providers default to 512K. Per model uses each row’s window, falling back to the model catalog for blank fields.",
     "addCatalogModel": "Add manually",
     "modelListTitle": "Models",
     "stackModelDefaultHelp": "These models appear in Codex's /model menu and picking one sends requests straight to this provider. The first row is the default model, used while this provider is the default.",

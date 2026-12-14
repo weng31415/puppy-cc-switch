@@ -5,6 +5,12 @@ All notable changes to puppyrouter app will be documented in this file.
 The format is based on Keep a Changelog,
 and this project adheres to Semantic Versioning.
 
+## PuppyRouter Tool 4.0.43
+
+- Default Codex providers and fetched models without a known window to 512K.
+- Offer to migrate legacy 128K settings in Codex and PuppyRouter profiles in other clients, with options to defer or keep 128K.
+- Display 512K correctly in the model picker and retain custom settings for available models when refreshing the cloud list.
+
 ## PuppyRouter Tool 4.0.42
 
 - Recognize legacy PuppyRouter relay keys and encrypted Claude Desktop gateway keys in diagnostics.

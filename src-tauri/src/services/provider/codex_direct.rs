@@ -407,11 +407,38 @@ fn auth_target<'a>(goal: &'a AuthGoal, op_name: &str) -> AuthTarget<'a> {
 }
 
 pub(super) fn project(provider: &Provider) -> Result<CodexProjection, AppError> {
-    CodexProjection::of(&RowInput {
+    let mut projection = CodexProjection::of(&RowInput {
         settings: &provider.settings_config,
         official: is_official(provider),
         proxy_injected_oauth: provider.uses_proxy_injected_oauth(),
-    })
+    })?;
+    // A top-level override would hide every per-model window. Use it only
+    // for unconfigured providers, including providers without a catalog.
+    let settings = &provider.settings_config;
+    if super::context_window::defaults_enabled()
+        && settings["contextWindowPerModel"] != true
+        && !projection
+            .exclusive
+            .iter()
+            .any(|(key, _)| key == "model_context_window")
+        && !crate::codex_config::has_model_window(settings)
+    {
+        let window = super::context_window::DEFAULT_WINDOW as i64;
+        projection
+            .exclusive
+            .push(("model_context_window".into(), TomlValue::from(window)));
+        if !projection
+            .exclusive
+            .iter()
+            .any(|(key, _)| key == "model_auto_compact_token_limit")
+        {
+            projection.exclusive.push((
+                "model_auto_compact_token_limit".into(),
+                TomlValue::from(window * 9 / 10),
+            ));
+        }
+    }
+    Ok(projection)
 }
 
 /// 这个供应商的独有字段，含 `web_search`（需要时为 `"disabled"`）。

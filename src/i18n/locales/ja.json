@@ -51,6 +51,15 @@
     "retry": "再試行",
     "required": "必須"
   },
+  "contextUpgrade": {
+    "title": "コンテキストを 512K に更新しますか？",
+    "body": "Codex または他のクライアントの PuppyRouter に 128K の設定があります。512K を推奨します。「後で」または閉じるを選ぶと次のバージョンで自動更新します。「128K を維持」でこの更新を今後もスキップします。",
+    "apply": "512K に更新（推奨）",
+    "decline": "128K を維持",
+    "later": "後で",
+    "applied": "更新しました。対象のクライアントを再起動してください。",
+    "failed": "更新が完了していません。再試行してください。"
+  },
   "firstRunNotice": {
     "title": "puppyrouter app へようこそ",
     "bodyDefault": "puppyrouter app は Claude Code / Codex / Gemini CLI の複数プロバイダーをワンクリックで切り替えられるツールです。すでにこれらのツールを設定済みの場合、puppyrouter app は現在の設定を「default」という名前のプロバイダーとして自動的に保存するので、既存の設定が失われることはありません。",
@@ -1928,7 +1937,7 @@
     "fetchModelsSuccess": "{{count}}件のモデルを取得",
     "modelMetadataFilled": "{{model}} のコンテキスト長などのパラメータを補完しました（出典：{{source}}）。内容をご確認ください",
     "modelMetadataFilledMany": "{{count}} 件のモデルのコンテキスト長などのパラメータを補完しました（出典：{{source}}）。内容をご確認ください",
-    "gptContextWindowHint": "中継サービスの GPT は多くが ChatGPT サブスクリプション由来で、ウィンドウは 272K しかありません。大きく設定すると圧縮が遅れ、上流に拒否された時点でそのターンが失敗します。このプロバイダーが対応している場合のみ設定してください。",
+    "gptContextWindowHint": "一部の GPT サービスのコンテキストウィンドウは 272K です。自動圧縮の前に上限を超えないよう、このサービスが指定した長さに対応しているか確認してください。",
     "modelMetadataSourcePreset": "プリセット",
     "modelMetadataSourceBoth": "プリセットと models.dev",
     "modelPicker": {
@@ -2181,8 +2190,8 @@
     "promptCacheRoutingEnabled": "有効",
     "promptCacheRoutingDisabled": "無効",
     "promptCacheRoutingHint": "自動：互換性が確認済みの上流にだけ prompt_cache_key を送ります。オン：その他の互換ゲートウェイ向け。オフ：未知のフィールドで 400 を返す厳格なゲートウェイを避けます。",
-    "contextWindow1M": "1M コンテキストウィンドウ",
-    "contextWindowPlaceholder": "例: 128000",
+    "providerContextWindow": "プロバイダーのコンテキストウィンドウ",
+    "contextWindowPerModel": "モデルごと",
     "autoCompactLimit": "自動圧縮しきい値",
     "autoCompactLimitPlaceholder": "例: 90000",
     "defaultModelLabel": "デフォルトモデル",
@@ -2206,7 +2215,7 @@
     "officialSpeedTiersLabel": "公式の Fast ティアを残す",
     "officialSpeedTiersHint": "モデル一覧の GPT モデルに公式の Fast 速度ティアを残します。Codex で Fast を選ぶと service_tier=priority が送られます。受け付けるのは公式 ChatGPT アカウントへ転送する中継（CPA など）だけで、利用枠の消費も速くなります。それ以外の上流ではエラーになったり、より高い料金で課金されたりすることがあります。オンにすると、公式カードで選んだ Fast がこのプロバイダーですぐに有効になります。集約モードでは使われません。変更後は Codex を再起動してください。",
     "modelListHint": "変更後は Codex を再起動してください。",
-    "modelListDefaultHelp": "これらのモデルは Codex の /model に表示され、先頭の行がデフォルトモデルです。公式 GPT モデル名の行は公式エントリから生成されるため、表示名・ウィンドウ・思考レベルは反映されません。",
+    "modelListDefaultHelp": "Codex の /model メニューに表示され、先頭が既定のモデルです。プロバイダーの既定は 512K です。「モデルごと」は各行の値を優先し、空欄ならカタログを参照します。",
     "addCatalogModel": "手動で追加",
     "modelListTitle": "モデル一覧",
     "stackModelDefaultHelp": "これらのモデルは Codex の /model に表示され、選ぶとこのプロバイダーへ直接送られます。先頭の行がデフォルトモデルで、このプロバイダーがデフォルトのとき使われます。",

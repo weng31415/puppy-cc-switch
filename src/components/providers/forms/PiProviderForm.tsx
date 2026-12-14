@@ -1935,7 +1935,7 @@ export function PiProviderForm({
                                     hasContextWindow: true,
                                   })
                                 }
-                                placeholder="128000"
+                                placeholder="512000"
                               />
                               <GptContextWindowHint
                                 modelId={model.id}

@@ -17,6 +17,13 @@ import {
   setCodexTopLevelInt,
 } from "@/utils/codexConfigUtils";
 import { fieldClass } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 interface CodexAuthSectionProps {
@@ -173,73 +180,69 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
     [handleLocalChange, providerName],
   );
 
-  // Parse toggle states from TOML text
-  const toggleStates = useMemo(() => {
-    const contextWindow = extractCodexTopLevelInt(
+  const contextWindow = extractCodexTopLevelInt(
+    localValue,
+    "model_context_window",
+  );
+  const compactLimit = extractCodexTopLevelInt(
+    localValue,
+    "model_auto_compact_token_limit",
+  );
+  const windowChoice = contextWindow?.toString() ?? "auto";
+
+  const handleContextWindowChange = (choice: string) => {
+    if (!choice || choice === windowChoice) return;
+    const useDefaultLimit =
+      compactLimit === undefined ||
+      (contextWindow !== undefined &&
+        compactLimit === Math.floor(contextWindow * 0.9));
+    if (choice === "auto") {
+      const toml = removeCodexTopLevelField(localValue, "model_context_window");
+      handleLocalChange(
+        useDefaultLimit
+          ? removeCodexTopLevelField(toml, "model_auto_compact_token_limit")
+          : toml,
+      );
+      return;
+    }
+
+    const nextWindow = Number(choice);
+    let toml = setCodexTopLevelInt(
       localValue,
       "model_context_window",
+      nextWindow,
     );
-    const compactLimit = extractCodexTopLevelInt(
-      localValue,
-      "model_auto_compact_token_limit",
-    );
-    return {
-      contextWindow1M: contextWindow === 1000000,
-      compactLimit: compactLimit ?? 900000,
-    };
-  }, [localValue]);
+    // Move the linked 90% threshold with the preset. Keep a valid custom limit.
+    if (useDefaultLimit || compactLimit >= nextWindow) {
+      toml = setCodexTopLevelInt(
+        toml,
+        "model_auto_compact_token_limit",
+        Math.floor(nextWindow * 0.9),
+      );
+    }
+    handleLocalChange(toml);
+  };
 
-  // Debounce timer for compact limit input
-  const compactTimerRef = useRef<ReturnType<typeof setTimeout>>();
-
-  const handleContextWindowToggle = useCallback(
-    (checked: boolean) => {
-      let toml = localValueRef.current || "";
-      if (checked) {
-        toml = setCodexTopLevelInt(toml, "model_context_window", 1000000);
-        // Auto-set compact limit if not already present
-        if (
-          extractCodexTopLevelInt(toml, "model_auto_compact_token_limit") ===
-          undefined
-        ) {
-          toml = setCodexTopLevelInt(
-            toml,
-            "model_auto_compact_token_limit",
-            900000,
-          );
-        }
-      } else {
-        toml = removeCodexTopLevelField(toml, "model_context_window");
-        toml = removeCodexTopLevelField(toml, "model_auto_compact_token_limit");
-      }
-      handleLocalChange(toml);
-    },
-    [handleLocalChange],
-  );
-
-  const handleCompactLimitChange = useCallback(
-    (inputValue: string) => {
-      clearTimeout(compactTimerRef.current);
-      compactTimerRef.current = setTimeout(() => {
-        const num = parseInt(inputValue, 10);
-        if (!Number.isNaN(num) && num > 0) {
-          handleLocalChange(
-            setCodexTopLevelInt(
-              localValueRef.current || "",
-              "model_auto_compact_token_limit",
-              num,
-            ),
-          );
-        }
-      }, 500);
-    },
-    [handleLocalChange],
-  );
-
-  // Cleanup debounce timer
-  useEffect(() => {
-    return () => clearTimeout(compactTimerRef.current);
-  }, []);
+  const handleCompactLimitChange = (input: string) => {
+    const limit = Number(input);
+    if (!input) {
+      handleLocalChange(
+        removeCodexTopLevelField(localValue, "model_auto_compact_token_limit"),
+      );
+    } else if (
+      /^\d+$/.test(input) &&
+      Number.isSafeInteger(limit) &&
+      limit > 0
+    ) {
+      handleLocalChange(
+        setCodexTopLevelInt(
+          localValue,
+          "model_auto_compact_token_limit",
+          limit,
+        ),
+      );
+    }
+  };
 
   return (
     <div className="space-y-2">
@@ -277,24 +280,40 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
       </p>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <label className="inline-flex items-center gap-2 text-sm text-fg-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={toggleStates.contextWindow1M}
-            onChange={(e) => handleContextWindowToggle(e.target.checked)}
-            className="ui-checkbox"
-          />
-          <span>{t("codexConfig.contextWindow1M")}</span>
-        </label>
+        <div className="inline-flex items-center gap-2 text-sm text-fg-2">
+          <span>{t("codexConfig.providerContextWindow")}</span>
+          <Select
+            value={windowChoice}
+            onValueChange={handleContextWindowChange}
+          >
+            <SelectTrigger
+              aria-label={t("codexConfig.providerContextWindow")}
+              className="h-7 w-32 px-2"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="auto">
+                {t("codexConfig.contextWindowPerModel")}
+              </SelectItem>
+              <SelectItem value="512000">512K</SelectItem>
+              <SelectItem value="1000000">1M</SelectItem>
+              {contextWindow !== undefined &&
+                contextWindow !== 512000 &&
+                contextWindow !== 1000000 && (
+                  <SelectItem value={windowChoice}>{windowChoice}</SelectItem>
+                )}
+            </SelectContent>
+          </Select>
+        </div>
         <label className="inline-flex items-center gap-2 text-sm text-fg-2">
           <span>{t("codexConfig.autoCompactLimit")}:</span>
           <input
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
-            key={toggleStates.compactLimit}
-            defaultValue={toggleStates.compactLimit}
-            disabled={!toggleStates.contextWindow1M}
+            value={compactLimit ?? ""}
+            placeholder={t("common.auto")}
             onChange={(e) => handleCompactLimitChange(e.target.value)}
             className={cn(fieldClass, "h-7 w-28 px-2")}
           />

@@ -573,6 +573,27 @@ describe("Codex model-fetch lifecycle", () => {
       expect(toast.error).toHaveBeenCalledTimes(1);
     }
   });
+  it("previews the configured window for ID-only rows without saving a manual override", async () => {
+    vi.mocked(fetchModelsForConfig).mockResolvedValue([
+      { id: "model-1", ownedBy: null },
+    ]);
+    const props = { ...makeProps("config"), providerWindow: 512000 };
+    render(<Harness {...props} />);
+    fireEvent.click(fetchButton());
+    const picker = within(await screen.findByRole("dialog"));
+    expect(picker.getByText("512K")).toBeInTheDocument();
+    fireEvent.click(picker.getByRole("checkbox", { name: "model-1" }));
+    fireEvent.click(
+      picker.getByRole("button", { name: "providerForm.modelPicker.apply" }),
+    );
+    await waitFor(() =>
+      expect(props.onCatalogModelsChange).toHaveBeenLastCalledWith([
+        expect.objectContaining({ model: "model-1" }),
+      ]),
+    );
+    expect(screen.getByPlaceholderText("512000")).toHaveValue(null);
+  });
+
   it("removes unchecked catalog rows and moves the default to the new first row", async () => {
     vi.mocked(fetchModelsForConfig).mockResolvedValue([
       { id: "model-1", ownedBy: null },

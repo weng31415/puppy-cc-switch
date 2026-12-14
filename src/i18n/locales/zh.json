@@ -51,6 +51,15 @@
     "retry": "重试",
     "required": "必填"
   },
+  "contextUpgrade": {
+    "title": "升级到 512K 上下文？",
+    "body": "检测到旧版 128K 配置。建议将 Codex 及其他客户端中的 PuppyRouter 旧配置更新到 512K。选择「稍后」或关闭弹窗后，下次版本升级时会自动更新。选择「保留 128K」可永久跳过这次升级。",
+    "apply": "升级到 512K（建议）",
+    "decline": "保留 128K",
+    "later": "稍后",
+    "applied": "已更新上下文窗口，请重启相关客户端。",
+    "failed": "上下文配置更新未完成，请重试。"
+  },
   "firstRunNotice": {
     "title": "欢迎使用 puppyrouter app",
     "bodyDefault": "puppyrouter app 可以帮你在 Claude Code / Codex / Gemini CLI 的多个供应商之间一键切换。如果你之前已经配置过这些工具，puppyrouter app 会自动把现有设置保存为名为 “default” 的供应商，保证你的配置不会丢失。",
@@ -1928,7 +1937,7 @@
     "fetchModelsSuccess": "获取到 {{count}} 个模型",
     "modelMetadataFilled": "已补全 {{model}} 的上下文等参数（来源：{{source}}），请核对",
     "modelMetadataFilledMany": "已补全 {{count}} 个模型的上下文等参数（来源：{{source}}），请核对",
-    "gptContextWindowHint": "中转站的 GPT 多来自 ChatGPT 订阅，窗口只有 272K。窗口写大了不会提前压缩，等上游拒收时这一轮会失败；确认这家支持更大窗口再这样填。",
+    "gptContextWindowHint": "部分 GPT 服务的上下文窗口为 272K。请确认当前服务支持所填长度，避免请求在自动压缩前超出上限。",
     "modelMetadataSourcePreset": "预设",
     "modelMetadataSourceBoth": "预设和 models.dev",
     "modelPicker": {
@@ -2181,8 +2190,8 @@
     "promptCacheRoutingEnabled": "开启",
     "promptCacheRoutingDisabled": "关闭",
     "promptCacheRoutingHint": "自动：只对确认兼容的上游发送 prompt_cache_key。开启：用于其他兼容网关。关闭：避免严格网关因未知字段返回 400。",
-    "contextWindow1M": "1M 上下文窗口",
-    "contextWindowPlaceholder": "例如: 128000",
+    "providerContextWindow": "此供应商的上下文窗口",
+    "contextWindowPerModel": "按模型",
     "autoCompactLimit": "压缩阈值",
     "autoCompactLimitPlaceholder": "例如: 90000",
     "defaultModelLabel": "默认模型",
@@ -2206,7 +2215,7 @@
     "officialSpeedTiersLabel": "保留官方 Fast 档",
     "officialSpeedTiersHint": "让模型列表里的 GPT 模型保留官方的 Fast 速度档，Codex 选了 Fast 后请求会带 service_tier=priority。只有转发官方 ChatGPT 账号的中转（如 CPA）才认，会更快消耗额度；其他上游可能报错或按更高价计费。打开后，之前在官方卡下选过的 Fast 会立刻在这家生效。聚合模式下不生效。改完需要重启 Codex。",
     "modelListHint": "修改后需要重启 Codex。",
-    "modelListDefaultHelp": "这些模型会出现在 Codex 的 /model 里，第一行是默认模型。名字是官方 GPT 模型的行按官方条目生成，行里的显示名、窗口和思考等级不生效。",
+    "modelListDefaultHelp": "这些模型会出现在 Codex 的 /model 菜单里，第一行是默认模型。供应商默认统一写入 512K，选择「按模型」后优先使用各行填写的值，留空时参考模型目录。",
     "addCatalogModel": "手动添加",
     "modelListTitle": "模型列表",
     "stackModelDefaultHelp": "这些模型会出现在 Codex 的 /model 里，选中后请求直达这家。第一行是默认模型：这家被设为默认时，Codex 默认用它。",

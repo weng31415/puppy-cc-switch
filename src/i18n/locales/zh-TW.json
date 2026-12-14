@@ -51,6 +51,15 @@
     "retry": "重試",
     "required": "必填"
   },
+  "contextUpgrade": {
+    "title": "升級至 512K 上下文？",
+    "body": "偵測到舊版 128K 設定。建議將 Codex 及其他用戶端的 PuppyRouter 舊設定更新至 512K。選擇「稍後」或關閉視窗後，下次版本升級時將自動更新。選擇「保留 128K」可永久略過這次升級。",
+    "apply": "升級至 512K（建議）",
+    "decline": "保留 128K",
+    "later": "稍後",
+    "applied": "已更新上下文視窗，請重新啟動相關用戶端。",
+    "failed": "更新未完成，請重試。"
+  },
   "firstRunNotice": {
     "title": "歡迎使用 puppyrouter app",
     "bodyDefault": "puppyrouter app 可以協助您在 Claude Code / Codex / Gemini CLI 的多個供應商之間一鍵切換。如果您之前已經設定過這些工具，puppyrouter app 會自動將現有設定儲存為名為 default 的供應商，確保您的設定不會遺失。",
@@ -1928,7 +1937,7 @@
     "fetchModelsSuccess": "取得 {{count}} 個模型",
     "modelMetadataFilled": "已補齊 {{model}} 的上下文等參數（來源：{{source}}），請核對",
     "modelMetadataFilledMany": "已補齊 {{count}} 個模型的上下文等參數（來源：{{source}}），請核對",
-    "gptContextWindowHint": "中轉站的 GPT 多來自 ChatGPT 訂閱，視窗只有 272K。視窗寫大了不會提前壓縮，等上游拒收時這一輪會失敗；確認這家支援更大視窗再這樣填。",
+    "gptContextWindowHint": "部分 GPT 服務的上下文視窗為 272K。請確認目前服務支援填寫的長度，以免請求在自動壓縮前超出上限。",
     "modelMetadataSourcePreset": "預設",
     "modelMetadataSourceBoth": "預設和 models.dev",
     "modelPicker": {
@@ -2159,7 +2168,8 @@
     "remoteCompactionHint": "開啟後會將目前 model_providers 條目的 name 寫為 OpenAI，讓 Codex 嘗試使用遠端壓縮。",
     "apiUrlLabel": "API 請求位址",
     "saveFailed": "儲存失敗：{{error}}",
-    "contextWindow1M": "1M 上下文視窗",
+    "providerContextWindow": "此供應商的上下文視窗",
+    "contextWindowPerModel": "依模型",
     "autoCompactLimit": "壓縮閾值",
     "autoCompactLimitPlaceholder": "例如: 90000",
     "upstreamFormatLabel": "上游格式",
@@ -2205,7 +2215,7 @@
     "officialSpeedTiersLabel": "保留官方 Fast 檔",
     "officialSpeedTiersHint": "讓模型列表裡的 GPT 模型保留官方的 Fast 速度檔，Codex 選了 Fast 後請求會帶 service_tier=priority。只有轉發官方 ChatGPT 帳號的中轉（如 CPA）才認得，會更快消耗額度；其他上游可能報錯或按更高價計費。開啟後，先前在官方卡下選過的 Fast 會立刻在這家生效。聚合模式下不生效。改完需要重新啟動 Codex。",
     "modelListHint": "修改後需要重新啟動 Codex。",
-    "modelListDefaultHelp": "這些模型會出現在 Codex 的 /model 裡，第一行是預設模型。名稱是官方 GPT 模型的行依官方條目產生，行裡的顯示名、視窗和思考等級不生效。",
+    "modelListDefaultHelp": "這些模型會出現在 Codex 的 /model 選單中，第一列是預設模型。供應商預設使用 512K。選擇「依模型」後，優先使用各列填寫的值，空白時參考模型目錄。",
     "addCatalogModel": "手動新增",
     "modelListTitle": "模型列表",
     "stackModelDefaultHelp": "這些模型會出現在 Codex 的 /model 裡，選中後請求直達這家。第一行是預設模型：這家被設為預設時，Codex 預設使用它。",
@@ -2224,7 +2234,6 @@
     "defaultReasoningLevelTip": "預設等級：{{level}}",
     "catalogDisplayNamePlaceholder": "例如: DeepSeek V4 Flash",
     "catalogModelPlaceholder": "例如: deepseek-v4-flash",
-    "contextWindowPlaceholder": "例如: 128000",
     "reasoningModeToggle": "支援思考模式",
     "reasoningModeHint": "上游 Chat 介面能開關 thinking 時開啟，Kimi、GLM、Qwen 等通常屬於這一類。",
     "reasoningEffortToggle": "支援思考等級",

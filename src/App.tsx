@@ -113,6 +113,10 @@ import { proxyApi } from "@/lib/api/proxy";
 import type { AppMode, StartupAttachFailure } from "@/types/proxy";
 import { DeepLinkImportDialog } from "@/components/DeepLinkImportDialog";
 import { FirstRunNoticeDialog } from "@/components/FirstRunNoticeDialog";
+import {
+  ContextWindowUpgradeDialog,
+  contextWindowUpgradePending,
+} from "@/components/ContextWindowUpgradeDialog";
 import { WhatsNewNotice } from "@/components/WhatsNewDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -2114,7 +2118,11 @@ function App() {
       <DeepLinkImportDialog />
       <FirstRunNoticeDialog />
       <NewLayoutDialog />
-      <WhatsNewNotice />
+      {contextWindowUpgradePending(settingsData) ? (
+        <ContextWindowUpgradeDialog />
+      ) : (
+        <WhatsNewNotice />
+      )}
     </WindowControlsContext.Provider>
   );
 }

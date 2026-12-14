@@ -337,6 +337,8 @@ impl S3SyncSettings {
 #[serde(rename_all = "camelCase")]
 pub struct LocalMigrations {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window_v1: Option<ContextWindowUpgrade>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_third_party_history_provider_bucket_v1:
         Option<CodexThirdPartyHistoryProviderBucketMigration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -353,6 +355,17 @@ pub struct LocalMigrations {
     /// 之后用户再关掉就以用户为准。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_quota_protection_default_on_v1: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContextWindowUpgrade {
+    Pending,
+    Offered([u32; 3]),
+    Deferred([u32; 3]),
+    Declined,
+    Applying,
+    Enabled,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1157,6 +1170,17 @@ pub fn update_settings(mut new_settings: AppSettings) -> Result<(), AppError> {
     new_settings.normalize_paths();
     // 写文件也在写锁内，并发保存时文件和内存的先后顺序一致。
     let mut guard = write_settings();
+    // A settings form opened before the upgrade decision must not undo it.
+    if let Some(choice) = guard
+        .local_migrations
+        .as_ref()
+        .and_then(|m| m.context_window_v1)
+    {
+        new_settings
+            .local_migrations
+            .get_or_insert_with(Default::default)
+            .context_window_v1 = Some(choice);
+    }
     save_settings_file(&new_settings)?;
     *guard = new_settings;
     Ok(())
@@ -1173,6 +1197,22 @@ where
     save_settings_file(&next)?;
     *guard = next;
     Ok(())
+}
+
+pub(crate) fn context_window_upgrade() -> Option<ContextWindowUpgrade> {
+    read_settings()
+        .local_migrations
+        .as_ref()
+        .and_then(|m| m.context_window_v1)
+}
+
+pub(crate) fn set_context_window_upgrade(choice: ContextWindowUpgrade) -> Result<(), AppError> {
+    mutate_settings(|settings| {
+        settings
+            .local_migrations
+            .get_or_insert_with(Default::default)
+            .context_window_v1 = Some(choice);
+    })
 }
 
 pub fn is_codex_third_party_history_provider_bucket_migrated() -> bool {

@@ -190,6 +190,7 @@ interface CodexFormFieldsProps {
   // Base URL
   shouldShowSpeedTest: boolean;
   codexBaseUrl: string;
+  providerWindow?: number;
   onBaseUrlChange: (url: string) => void;
   isFullUrl: boolean;
   onFullUrlChange: (value: boolean) => void;
@@ -671,6 +672,7 @@ export function CodexFormFields({
   codexOauthRequireExplicitSelection,
   shouldShowSpeedTest,
   codexBaseUrl,
+  providerWindow,
   onBaseUrlChange,
   isFullUrl,
   onFullUrlChange,
@@ -1071,6 +1073,7 @@ export function CodexFormFields({
   const fillModelMetadata = useModelMetadataFill({
     baseUrl: codexBaseUrl,
     presets: codexPresetModelSources,
+    providerWindow,
     prefetch: fetchedModels.length > 0,
   });
   // 补全要在「改模型名」提交后立刻读到那一行，所以这两处经 ref 同步提交。
@@ -1402,6 +1405,7 @@ export function CodexFormFields({
         metadataSource={{
           baseUrl: codexBaseUrl,
           presets: codexPresetModelSources,
+          providerWindow,
         }}
       />
       <Button
@@ -1856,9 +1860,7 @@ export function CodexFormFields({
                         contextWindow: event.target.value.replace(/[^\d]/g, ""),
                       })
                     }
-                    placeholder={t("codexConfig.contextWindowPlaceholder", {
-                      defaultValue: "例如: 128000",
-                    })}
+                    placeholder={providerWindow?.toString() ?? t("common.auto")}
                     aria-label={t("codexConfig.catalogColumnContext", {
                       defaultValue: "上下文窗口",
                     })}
@@ -2307,7 +2309,7 @@ export function CodexFormFields({
                 >
                   {t("codexConfig.modelListDefaultHelp", {
                     defaultValue:
-                      "这些模型会出现在 Codex 的 /model 里，第一行是默认模型。名字是官方 GPT 模型的行按官方条目生成，行里的显示名、窗口和思考等级不生效。",
+                      "这些模型会出现在 Codex 的 /model 菜单里，第一行是默认模型。供应商默认统一写入 512K，选择「按模型」后优先使用各行填写的值，留空时参考模型目录。",
                   })}
                 </HelpTip>
               </div>

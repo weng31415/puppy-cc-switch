@@ -388,6 +388,15 @@ pub(crate) fn plan_save(
     let mut base_entries = entries(&base_doc, &routes);
     base_entries.extend(removed_from_live);
     let mut row_settings = store_into_row(stored_row, edited, &projection)?;
+    // Distinguish an explicit return to per-model windows from an unset default.
+    if !edited_doc.contains_key("model_context_window")
+        && (base_doc.contains_key("model_context_window")
+            || stored_row.is_some_and(|row| row["contextWindowPerModel"] == true))
+    {
+        row_settings["contextWindowPerModel"] = Value::Bool(true);
+    } else if let Some(row) = row_settings.as_object_mut() {
+        row.remove("contextWindowPerModel");
+    }
     // 官方卡的 auth.json 框显示的是盘上的登录（见 [`view`]）：用户没改就保留行里原来的，
     // 否则打开再保存会把「跟随当前登录」的卡绑死到这个人、把一份马上又会过期的 token 存进行。
     if official && edited.get("auth") == base.get("auth") {
@@ -598,6 +607,32 @@ mod tests {
         let mut live = doc(LIVE);
         edits.apply_to(Path::new("config.toml"), &mut live).unwrap();
         assert_eq!(live.to_string(), LIVE.replace("on-request", "never"));
+    }
+
+    #[test]
+    fn per_model_choice_survives_an_unrelated_edit_until_a_window_is_selected() {
+        let per_model = json!({"auth": {}, "config": ""});
+        let global = json!({"auth": {}, "config": "model_context_window = 512000\n"});
+        let save = |stored: &Value, base: &Value, edited: &Value| {
+            plan_save(
+                Some(stored),
+                edited,
+                base,
+                &Origin::row(stored).unwrap(),
+                true,
+                false,
+                ConflictPolicy::Refuse,
+            )
+            .unwrap()
+            .row_settings
+        };
+        let saved = save(&per_model, &global, &per_model);
+        assert_eq!(saved["contextWindowPerModel"], true);
+        let saved = save(&saved, &per_model, &per_model);
+        assert_eq!(saved["contextWindowPerModel"], true);
+        let saved = save(&saved, &per_model, &global);
+        assert!(saved.get("contextWindowPerModel").is_none());
+        assert!(saved["config"].as_str().unwrap().contains("512000"));
     }
 
     #[test]

@@ -51,6 +51,15 @@
     "retry": "Yeniden dene",
     "required": "gerekli"
   },
+  "contextUpgrade": {
+    "title": "Bağlam penceresi 512K olsun mu?",
+    "body": "Codex veya diğer istemcilerin PuppyRouter profillerinde 128K algılandı. 512K önerilir. Daha sonra seçilirse veya pencere kapatılırsa sonraki sürümde otomatik uygulanır. 128K’yı koru seçeneği bu geçişi kalıcı olarak atlar.",
+    "apply": "512K kullan (önerilen)",
+    "decline": "128K’yı koru",
+    "later": "Daha sonra",
+    "applied": "Güncellendi. İlgili istemcileri yeniden başlatın.",
+    "failed": "Güncelleme tamamlanmadı. Yeniden deneyin."
+  },
   "firstRunNotice": {
     "title": "puppyrouter app’e hoş geldiniz",
     "bodyDefault": "puppyrouter app, tek bir tıklamayla birden fazla Claude Code / Codex / Gemini CLI sağlayıcısı arasında geçiş yapmanızı sağlar. Bu araçları zaten yapılandırdıysanız, puppyrouter app mevcut kurulumunuzu \"varsayılan\" adlı bir sağlayıcı olarak kaydetmiştir, böylece önceki yapılandırmalarınızın hiçbiri kaybolmaz.",
@@ -1857,7 +1866,7 @@
     "fetchModelsSuccess": "Bulunan {{count}} modelleri",
     "modelMetadataFilled": "{{model}} için bağlam penceresi ve diğer parametrelerle doldurulmuştur (kaynak: {{source}}). Lütfen tekrar kontrol edin.",
     "modelMetadataFilledMany": "{{count}} modelleri için bağlam penceresi ve diğer parametrelerle doldurulmuştur (kaynak: {{source}}). Lütfen tekrar kontrol edin.",
-    "gptContextWindowHint": "Aktarım hizmetlerindeki GPT genellikle bağlam penceresi yalnızca 272K olan ChatGPT aboneliklerini kullanır. Daha büyük bir pencere, üst hizmet isteği reddedip tur başarısız olana kadar sıkıştırmayı geciktirir; bunu yalnızca sağlayıcınız destekliyorsa kullanın.",
+    "gptContextWindowHint": "Bazı GPT hizmetlerinin bağlam penceresi 272K’dır. Otomatik sıkıştırmadan önce sınırın aşılmaması için hizmetin girdiğiniz boyutu desteklediğini doğrulayın.",
     "modelMetadataSourcePreset": "önceden ayarlanmış",
     "modelMetadataSourceBoth": "ön ayar ve models.dev",
     "modelPicker": {
@@ -2110,8 +2119,8 @@
     "promptCacheRoutingEnabled": "Etkin",
     "promptCacheRoutingDisabled": "Devre dışı",
     "promptCacheRoutingHint": "Otomatik: prompt_cache_key'i yalnızca bilinen uyumlu yukarı akışlara gönder. Açık: diğer uyumlu ağ geçitleri için. Kapalı: Bilinmeyen alanları reddeden katı ağ geçitlerinden 400'lerden kaçının.",
-    "contextWindow1M": "1 Milyon Bağlam Penceresi",
-    "contextWindowPlaceholder": "örneğin 128000",
+    "providerContextWindow": "Sağlayıcı bağlam penceresi",
+    "contextWindowPerModel": "Modele göre",
     "autoCompactLimit": "Otomatik Sıkıştırma Limiti",
     "autoCompactLimitPlaceholder": "örneğin 90000",
     "defaultModelLabel": "Varsayılan Model",
@@ -2135,7 +2144,7 @@
     "officialSpeedTiersLabel": "Resmî Fast katmanını koru",
     "officialSpeedTiersHint": "Model listesindeki GPT modellerinde resmî Fast hız katmanını korur; böylece Codex'te Fast seçildiğinde service_tier=priority gönderilir. Bunu yalnızca resmî ChatGPT hesaplarına yönlendiren aktarım hizmetleri (CPA gibi) kabul eder ve kota daha hızlı tükenir; diğer yukarı akışlar reddedebilir veya daha yüksek fiyattan faturalandırabilir. Açıldığında, resmî kart altında yaptığınız Fast seçimi bu sağlayıcıda hemen geçerli olur. Birleştirme modunda kullanılmaz. Değiştirdikten sonra Codex'i yeniden başlatın.",
     "modelListHint": "Değişikliklerden sonra Codex uygulamasını yeniden başlatın.",
-    "modelListDefaultHelp": "Bu modeller Codex'nin /model menüsünde görünür; ilk satır varsayılan modeldir. Adını resmi bir GPT modelinden alan satırlar resmi girişi kullanır, dolayısıyla görünen adları, pencereleri ve akıl yürütme düzeyleri göz ardı edilir.",
+    "modelListDefaultHelp": "Codex /model menüsünde ilk satır varsayılandır. Sağlayıcılar varsayılan olarak 512K kullanır. Modele göre seçeneği satır değerini, boşsa kataloğu kullanır.",
     "addCatalogModel": "Manuel olarak ekle",
     "modelListTitle": "Modeller",
     "stackModelDefaultHelp": "Bu modeller Codex'nin /model menüsünde görünür ve bir tanesini seçtiğinizde istekler doğrudan bu sağlayıcıya gönderilir. İlk satır, bu sağlayıcı varsayılan iken kullanılan varsayılan modeldir.",

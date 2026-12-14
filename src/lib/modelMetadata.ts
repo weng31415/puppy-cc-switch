@@ -64,14 +64,13 @@ export function isGptModelId(modelId: string): boolean {
   return /(?:^|[^a-z0-9])gpt-/.test(normalizeModelsDevModelId(modelId));
 }
 
-/** GPT 模型的窗口按 {@link GPT_CONTEXT_WINDOW_CAP} 封顶，本来就小的不动。 */
+/** 优先用供应商配置的窗口限制借用的 GPT 参数，本来就小的不动。 */
 export function capGptContextWindow(
   modelId: string,
   contextWindow: number,
+  cap = GPT_CONTEXT_WINDOW_CAP,
 ): number {
-  return isGptModelId(modelId)
-    ? Math.min(contextWindow, GPT_CONTEXT_WINDOW_CAP)
-    : contextWindow;
+  return isGptModelId(modelId) ? Math.min(contextWindow, cap) : contextWindow;
 }
 
 const VERSION_SEGMENT = /^v\d+(?:(?:alpha|beta)\d*)?$/;
@@ -354,7 +353,7 @@ function fieldCount(metadata: KnownModelMetadata): number {
  * 3. models.dev 里的原厂条目（不带价格：转售价不等于原厂价；思考档位照用，
  *    中转站绝大多数与原厂一致），
  *    认出了供应商也照样用它补供应商条目里没写的字段。
- * GPT 模型的窗口只在取自原厂条目时按 {@link GPT_CONTEXT_WINDOW_CAP} 封顶。
+ * 借用 GPT 原厂窗口时，优先按供应商窗口封顶，未配置时用 {@link GPT_CONTEXT_WINDOW_CAP}。
  * 都查不到返回 null。
  */
 export function resolveModelMetadata(
@@ -363,6 +362,7 @@ export function resolveModelMetadata(
     baseUrl: string;
     presets?: readonly PresetModelSource[];
     modelsDev?: ModelsDevResponse;
+    providerWindow?: number;
   },
 ): ResolvedModelMetadata | null {
   const id = modelId.trim();
@@ -400,7 +400,11 @@ export function resolveModelMetadata(
     if (vendorModel) {
       const vendor = metadataFromModelsDev(vendorModel, false);
       if (vendor.contextWindow !== undefined) {
-        vendor.contextWindow = capGptContextWindow(id, vendor.contextWindow);
+        vendor.contextWindow = capGptContextWindow(
+          id,
+          vendor.contextWindow,
+          options.providerWindow,
+        );
       }
       add("models-dev", vendor);
     }

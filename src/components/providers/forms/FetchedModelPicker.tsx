@@ -25,6 +25,7 @@ export interface FetchedModelSelection {
 interface ModelMetadataSourceProps {
   baseUrl: string;
   presets?: () => readonly PresetModelSource[];
+  providerWindow?: number;
 }
 
 interface FetchedModelPickerProps {
@@ -41,9 +42,10 @@ interface FetchedModelPickerProps {
   metadataSource?: ModelMetadataSourceProps;
 }
 
-/** 窗口按 2 的幂整除时用 1024 进位（262144 → 256K），否则按 1000（200000 → 200K）。 */
+/** Prefer decimal labels for 512000 → 512K and 128000 → 128K, even though
+ * both divide evenly by 1024. Binary windows such as 262144 still show 256K. */
 function formatContextWindow(tokens: number): string {
-  const base = tokens % 1024 === 0 ? 1024 : 1000;
+  const base = tokens % 1000 !== 0 && tokens % 1024 === 0 ? 1024 : 1000;
   if (tokens >= base * base) {
     return `${Number((tokens / (base * base)).toPrecision(3))}M`;
   }
@@ -170,6 +172,7 @@ function FetchedModelPickerBody({
   });
   const baseUrl = metadataSource?.baseUrl;
   const presets = metadataSource?.presets;
+  const providerWindow = metadataSource?.providerWindow;
   const allIdsKey = allIds.join("\n");
   const summaries = useMemo(() => {
     const result = new Map<string, string>();
@@ -180,22 +183,23 @@ function FetchedModelPickerBody({
         baseUrl,
         presets: presetSources,
         modelsDev,
+        providerWindow,
       });
-      if (!metadata) continue;
       const parts: string[] = [];
-      if (metadata.contextWindow) {
-        parts.push(formatContextWindow(metadata.contextWindow));
+      const window = metadata?.contextWindow ?? providerWindow;
+      if (window) {
+        parts.push(formatContextWindow(window));
       }
-      if (metadata.reasoning || metadata.reasoningEfforts?.length) {
+      if (metadata?.reasoning || metadata?.reasoningEfforts?.length) {
         parts.push(t("providerForm.modelPicker.reasoning"));
       }
-      if (metadata.inputModalities?.includes("image")) {
+      if (metadata?.inputModalities?.includes("image")) {
         parts.push(t("providerForm.modelPicker.image"));
       }
       if (parts.length > 0) result.set(id, parts.join(" · "));
     }
     return result;
-  }, [allIdsKey, baseUrl, modelsDev, presets, t]);
+  }, [allIdsKey, baseUrl, modelsDev, presets, providerWindow, t]);
 
   const setChecked = (ids: string[], checked: boolean) =>
     setDraft((prev) => {

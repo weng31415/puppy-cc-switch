@@ -83,6 +83,7 @@ import {
 } from "./BillingMultiplierField";
 import {
   codexApiFormatFromWireApi,
+  extractCodexTopLevelInt,
   extractCodexWireApi,
   setCodexWireApi,
   extractCodexModelName,
@@ -2922,6 +2923,10 @@ function ProviderFormFull({
               }
               shouldShowSpeedTest={shouldShowSpeedTest}
               codexBaseUrl={codexBaseUrl}
+              providerWindow={extractCodexTopLevelInt(
+                codexConfig,
+                "model_context_window",
+              )}
               onBaseUrlChange={handleCodexBaseUrlChange}
               isFullUrl={localIsFullUrl}
               onFullUrlChange={setLocalIsFullUrl}

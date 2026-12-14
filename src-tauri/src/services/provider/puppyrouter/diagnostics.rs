@@ -105,7 +105,10 @@ impl Report {
     }
 }
 
-fn native_entry(app: &AppType, row: &mut Provider) -> Result<Option<Value>, AppError> {
+pub(in crate::services::provider) fn native_entry(
+    app: &AppType,
+    row: &mut Provider,
+) -> Result<Option<Value>, AppError> {
     let id = row.id.as_str();
     match app {
         AppType::OpenCode => Ok(crate::opencode_config::get_providers_with_format()?
@@ -228,7 +231,7 @@ pub(crate) fn enable_staged_direct(
     ProviderService::switch_normal(state, app, id, &rows.readable)
 }
 
-fn write_existing_client(
+pub(in crate::services::provider) fn write_existing_client(
     state: &AppState,
     app: &AppType,
     row: &Provider,

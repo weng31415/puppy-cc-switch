@@ -51,6 +51,15 @@
     "retry": "다시 시도",
     "required": "필수"
   },
+  "contextUpgrade": {
+    "title": "컨텍스트 창을 512K로 변경할까요?",
+    "body": "Codex 또는 다른 클라이언트의 PuppyRouter에서 128K 설정을 찾았습니다. 512K를 권장합니다. 나중에를 선택하거나 창을 닫으면 다음 버전에서 자동 적용됩니다. 128K 유지 시 이 변경을 영구히 건너뜁니다.",
+    "apply": "512K 적용(권장)",
+    "decline": "128K 유지",
+    "later": "나중에",
+    "applied": "업데이트했습니다. 해당 클라이언트를 다시 시작하세요.",
+    "failed": "업데이트를 완료하지 못했습니다. 다시 시도하세요."
+  },
   "firstRunNotice": {
     "title": "puppyrouter app에 오신 것을 환영합니다",
     "bodyDefault": "puppyrouter app를 사용하면 Claude Code / Codex / Gemini CLI의 여러 공급자 간에 클릭 한 번으로 전환할 수 있습니다. 이러한 도구가 이미 설정되어 있다면 puppyrouter app가 기존 설정을 \"default\"라는 공급자로 자동 저장하므로 기존 설정이 손실되지 않습니다.",
@@ -1928,7 +1937,7 @@
     "fetchModelsSuccess": "모델 {{count}}개를 찾았습니다.",
     "modelMetadataFilled": "{{model}}에 대한 컨텍스트 창 및 기타 매개변수가 채워졌습니다(출처: {{source}}). 다시 한번 확인해 주세요.",
     "modelMetadataFilledMany": "모델 {{count}}개의 컨텍스트 창 및 기타 매개변수를 채웠습니다(출처: {{source}}). 확인해 주세요.",
-    "gptContextWindowHint": "중계 서비스의 GPT는 대부분 ChatGPT 구독을 통해 제공되어 컨텍스트 창이 272K에 불과합니다. 창 크기를 실제보다 크게 입력하면 미리 압축되지 않아 업스트림이 요청을 거부할 때 해당 응답이 실패합니다. 이 공급자가 더 큰 컨텍스트 창을 지원하는지 확인한 후 입력하세요.",
+    "gptContextWindowHint": "일부 GPT 서비스의 컨텍스트 창은 272K입니다. 자동 압축 전에 한도를 초과하지 않도록 현재 서비스가 입력한 길이를 지원하는지 확인하세요.",
     "modelMetadataSourcePreset": "프리셋",
     "modelMetadataSourceBoth": "프리셋 및 models.dev",
     "modelPicker": {
@@ -2181,8 +2190,8 @@
     "promptCacheRoutingEnabled": "활성화됨",
     "promptCacheRoutingDisabled": "비활성화됨",
     "promptCacheRoutingHint": "자동: 호환성이 확인된 업스트림에만 prompt_cache_key를 보냅니다. 활성화: 다른 호환 게이트웨이에 사용할 수 있습니다. 비활성화: 알 수 없는 필드를 거부하는 엄격한 게이트웨이의 400 오류를 방지합니다.",
-    "contextWindow1M": "1M 컨텍스트 창",
-    "contextWindowPlaceholder": "예: 128000",
+    "providerContextWindow": "공급자 컨텍스트 창",
+    "contextWindowPerModel": "모델별",
     "autoCompactLimit": "자동 압축 임계값",
     "autoCompactLimitPlaceholder": "예: 90000",
     "defaultModelLabel": "기본 모델",
@@ -2206,7 +2215,7 @@
     "officialSpeedTiersLabel": "공식 Fast 단계 유지",
     "officialSpeedTiersHint": "모델 목록의 GPT 모델에 공식 Fast 속도 단계를 유지하여 Codex에서 Fast를 선택하면 요청에 service_tier=priority가 포함되도록 합니다. 공식 ChatGPT 계정으로 요청을 전달하는 중계 서비스(예: CPA)만 이를 지원하며, 할당량이 더 빠르게 소모됩니다. 다른 업스트림에서는 오류가 발생하거나 더 높은 요금이 청구될 수 있습니다. 이 옵션을 켜면 이전에 공식 공급자 카드에서 선택한 Fast가 이 공급자에도 즉시 적용됩니다. 통합 모드에서는 적용되지 않습니다. 변경 후 Codex를 다시 시작하세요.",
     "modelListHint": "변경 후 Codex를 다시 시작하세요.",
-    "modelListDefaultHelp": "이 모델들은 Codex의 /model 메뉴에 표시됩니다. 첫 번째 모델이 기본 모델입니다. 공식 GPT 모델과 이름이 같으면 공식 모델 정보를 사용하므로 표시 이름, 컨텍스트 창 및 추론 수준 설정은 적용되지 않습니다.",
+    "modelListDefaultHelp": "Codex의 /model 메뉴에서 첫 행이 기본 모델입니다. 공급자 기본값은 512K입니다. 모델별 설정에서는 각 행의 값을 우선하며 빈칸은 카탈로그를 따릅니다.",
     "addCatalogModel": "수동으로 추가",
     "modelListTitle": "모델 목록",
     "stackModelDefaultHelp": "이러한 모델은 Codex의 /model 메뉴에 표시되며 하나를 선택하면 이 공급자에게 바로 요청이 전송됩니다. 첫 번째 행은 기본 모델이며 이 공급자가 기본값인 동안 사용됩니다.",

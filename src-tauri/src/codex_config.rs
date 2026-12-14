@@ -1460,7 +1460,7 @@ struct CodexCatalogModelSpec {
     /// official vendor catalog entries, which keep the vendor's display name.
     display_name: Option<String>,
     /// Explicit user value only. Entries fall back to the config's
-    /// `model_context_window` (or 128k) — except official vendor catalog
+    /// `model_context_window` or the endpoint's template default — except official vendor catalog
     /// entries, which keep the vendor's declared window.
     context_window: Option<u64>,
     /// Per-row override for `supports_parallel_tool_calls` on native and
@@ -2559,6 +2559,12 @@ fn is_codex_official_mirror(entry: &Value, model: &str, official: &Value) -> boo
             .all(|key| entry.get(*key) == expected.get(*key))
 }
 
+pub(crate) fn has_model_window(settings: &Value) -> bool {
+    codex_catalog_model_specs(settings)
+        .iter()
+        .any(|spec| spec.context_window.is_some())
+}
+
 /// The catalog for one provider's models: its official vendor catalog when the
 /// gateway ships one, otherwise the profile's template.
 fn codex_catalog_from_specs_for_row(
@@ -2591,7 +2597,8 @@ fn codex_catalog_from_specs_for_row(
     }
 
     let configured_context_window = windows.window;
-    let default_context_window = configured_context_window.unwrap_or(128_000);
+    let default_context_window = configured_context_window
+        .unwrap_or_else(crate::services::provider::context_window::default_window);
 
     // Native providers use the bundled clean template (no freeform apply_patch);
     // ProxyChat and Copilot clone the bundled classic tool template so their
@@ -2618,7 +2625,8 @@ fn codex_catalog_from_specs_for_row(
         .iter()
         .enumerate()
         .map(|(index, spec)| {
-            let mut entry = match find_codex_official_model(&spec.model, &official) {
+            let official_model = find_codex_official_model(&spec.model, &official);
+            let mut entry = match official_model {
                 Some(found) => {
                     let mut entry = codex_official_model_entry(
                         found,
@@ -2650,7 +2658,10 @@ fn codex_catalog_from_specs_for_row(
             // A changed window needs a matching compaction threshold in single-provider
             // catalogs too. Otherwise an official/template threshold can stay at 244800
             // even after the user requests 1M. Keep untouched official defaults intact.
-            if windows.window.is_some() || windows.limit.is_some() || spec.context_window.is_some()
+            if windows.window.is_some()
+                || windows.limit.is_some()
+                || spec.context_window.is_some()
+                || official_model.is_none()
             {
                 sink_row_windows(&mut entry, &windows, true);
             }
@@ -3010,7 +3021,7 @@ fn sink_row_windows(entry: &mut Value, windows: &RowWindows, third_party: bool) 
 /// `displayName`, `contextWindow`, and `inputModalities` are omitted from the
 /// returned entry when the on-disk value matches the fallback that
 /// `codex_model_catalog_from_settings` injects for unset inputs (slug for
-/// display_name, `model_context_window` or 128_000 for context_window, and the
+/// display_name, `model_context_window` or the endpoint default for context_window, and the
 /// shared confirmed-text-only inference for input modalities). This preserves
 /// the "user left it blank" intent across round-trip; an unavoidable edge case
 /// is that a user-typed value that happens to equal the fallback also collapses
@@ -3152,8 +3163,8 @@ fn build_simplified_catalog_from_texts(config_text: &str, catalog_text: &str) ->
     let catalog: Value = serde_json::from_str(catalog_text).ok()?;
     let models = catalog.get("models").and_then(|m| m.as_array())?;
 
-    let default_context_window =
-        extract_codex_top_level_u64(config_text, "model_context_window").unwrap_or(128_000);
+    let default_context_window = extract_codex_top_level_u64(config_text, "model_context_window")
+        .unwrap_or_else(crate::services::provider::context_window::default_window);
 
     let mut official: Option<Vec<Value>> = None;
     // 镜像行默认清空速度档，带着就是卡上开了「保留官方 Fast 档」。

@@ -555,6 +555,13 @@ export interface Settings {
 
   // ===== 本机自动迁移状态 =====
   localMigrations?: {
+    contextWindowV1?:
+      | "pending"
+      | "applying"
+      | "enabled"
+      | "declined"
+      | { offered: number[] }
+      | { deferred: number[] };
     codexThirdPartyHistoryProviderBucketV1?: {
       completedAt: string;
       targetProviderId: string;

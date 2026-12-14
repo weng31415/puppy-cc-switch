@@ -7,10 +7,7 @@ import {
 } from "@/lib/modelMetadata";
 import { cn } from "@/lib/utils";
 
-/**
- * GPT 模型的窗口填得比订阅窗口大时，在输入框下提醒一句。手填的值照用不拦，
- * 只是中转站的 GPT 多半来自订阅，写大了要等上游拒收才失败。
- */
+/** 超过自动补全的保守值时提示核对服务能力，允许手动设置更大的窗口。 */
 export function GptContextWindowHint({
   modelId,
   contextWindow,
@@ -34,7 +31,7 @@ export function GptContextWindowHint({
     <p className={cn("text-xs leading-relaxed text-warning-text", className)}>
       {t("providerForm.gptContextWindowHint", {
         defaultValue:
-          "中转站的 GPT 多来自 ChatGPT 订阅，窗口只有 272K。窗口写大了不会提前压缩，等上游拒收时这一轮会失败；确认这家支持更大窗口再这样填。",
+          "部分 GPT 服务的上下文窗口为 272K。请确认当前服务支持所填长度，避免请求在自动压缩前超出上限。",
       })}
     </p>
   );
