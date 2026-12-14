@@ -3,17 +3,17 @@
   "items": [
     {
       "type": "improve",
-      "zh": "Codex 默认上下文提升到 512K。拉取模型列表后，缺少规格的模型也会使用此默认值。",
-      "zh-TW": "Codex 預設上下文提升到 512K。取得模型清單後，缺少規格的模型也會使用此預設值。",
+      "zh": "Codex 默认使用 512K，拉取到的无规格模型也适用。",
+      "zh-TW": "Codex 預設使用 512K，也適用於取得的無規格模型。",
       "en": "Codex defaults to a 512K context window, including fetched models without a known window.",
-      "ja": "Codex の既定のコンテキスト長を 512K に変更しました。仕様が不明な取得済みモデルにも適用されます。"
+      "ja": "Codex と仕様不明のモデルの既定値を 512K に変更しました。"
     },
     {
       "type": "fix",
       "zh": "模型列表正确显示 512K，刷新后保留仍可用模型的自定义参数。",
       "zh-TW": "模型清單正確顯示 512K，重新整理後保留仍可用模型的自訂參數。",
-      "en": "The model picker shows 512K correctly. Cloud refreshes retain custom settings for models that are still available.",
-      "ja": "モデル一覧に 512K を正しく表示し、クラウドから更新しても利用可能なモデルのカスタム設定を保持します。"
+      "en": "The model picker shows 512K correctly and retains custom settings when refreshing the list.",
+      "ja": "一覧に 512K を正しく表示し、更新時にモデル設定を保持します。"
     }
   ],
   "details": {
