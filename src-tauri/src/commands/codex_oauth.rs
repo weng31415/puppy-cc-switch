@@ -5,9 +5,13 @@
 //! 大部分认证命令通过通用 `auth_*` 命令（参见 `commands::auth`）暴露给前端，
 //! 此处定义 State wrapper 以及 Codex OAuth 专属的订阅额度和模型列表查询命令。
 
-use crate::proxy::providers::codex_oauth_auth::{CodexOAuthError, CodexOAuthManager};
+use crate::app_config::AppType;
+use crate::proxy::providers::codex_oauth_auth::{
+    CodexOAuthError, CodexOAuthManager, LocalLoginStatus,
+};
 use crate::services::model_fetch::FetchedModel;
 use crate::services::subscription::{query_codex_quota, CredentialStatus, SubscriptionQuota};
+use crate::store::AppState;
 use std::sync::Arc;
 use tauri::State;
 
@@ -17,6 +21,68 @@ use tauri::State;
 /// 直接持有 `Arc`，不再包一层 `RwLock`——避免任一命令持有粗粒度锁跨网络刷新
 /// 时阻塞其他命令（切换 / 认证中心操作 / token 读取）。
 pub struct CodexOAuthState(pub Arc<CodexOAuthManager>);
+
+#[tauri::command]
+pub(crate) async fn codex_local_chatgpt_login(
+    state: State<'_, AppState>,
+) -> Result<LocalLoginStatus, String> {
+    Ok(state.codex_oauth_manager.local_login_status().await)
+}
+
+async fn ensure_account_cards(state: &AppState) -> Result<(), String> {
+    let ids = state
+        .codex_oauth_manager
+        .list_accounts()
+        .await
+        .into_iter()
+        .filter(|a| !a.reauth_required)
+        .map(|a| a.id)
+        .collect::<Vec<_>>();
+    state
+        .db
+        .ensure_codex_account_cards(&ids)
+        .map_err(|_| "codex_account_card_failed".to_string())
+}
+
+pub(crate) async fn sync_codex_account_cards(state: &AppState) -> Result<(), String> {
+    let _guard = state
+        .proxy_service
+        .lock_switch_for_app(AppType::Codex.as_str())
+        .await;
+    ensure_account_cards(state).await
+}
+
+async fn collect_login(state: &AppState, identity: &str) -> Result<(), String> {
+    let _guard = crate::mode::controller::lock_settled(state, &AppType::Codex)
+        .await
+        .map_err(|_| "codex_local_login_failed".to_string())?;
+    state
+        .codex_oauth_manager
+        .collect_local_login(identity)
+        .await
+        .map_err(|error| {
+            match error {
+                CodexOAuthError::LocalLoginChanged => "codex_local_login_changed",
+                _ => "codex_local_login_failed",
+            }
+            .to_string()
+        })?;
+    ensure_account_cards(state).await
+}
+
+#[tauri::command]
+pub(crate) async fn collect_codex_local_login(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    identity: String,
+) -> Result<(), String> {
+    let result = collect_login(state.inner(), &identity).await;
+    crate::tray::schedule_tray_status_check(&app);
+    result
+}
+
+#[cfg(test)]
+mod local_login_tests;
 
 /// 查询 Codex OAuth (ChatGPT Plus/Pro) 订阅额度
 ///

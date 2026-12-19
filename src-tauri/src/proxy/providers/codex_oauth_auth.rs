@@ -20,7 +20,6 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -33,6 +32,8 @@ use uuid::Uuid;
 use super::copilot_auth::{GitHubAccount, GitHubDeviceCodeResponse};
 
 mod browser;
+mod local_login;
+pub(crate) use local_login::LocalLoginStatus;
 
 /// OpenAI OAuth 客户端 ID（OpenCode 使用，与官方 Codex CLI 相同）
 const CODEX_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -91,6 +92,9 @@ pub enum CodexOAuthError {
 
     #[error("codex_oauth_duplicate_account")]
     DuplicateAccount,
+
+    #[error("codex_local_login_changed")]
+    LocalLoginChanged,
 
     #[error("Refresh Token 失效或已过期")]
     RefreshTokenInvalid,
@@ -155,6 +159,10 @@ struct OAuthTokenResponse {
 /// 解析后的 JWT claims（仅关心 chatgpt_account_id 等字段）
 #[derive(Debug, Clone, Default, Deserialize)]
 struct IdTokenClaims {
+    #[serde(default)]
+    exp: Option<i64>,
+    #[serde(default)]
+    iat: Option<i64>,
     #[serde(default)]
     chatgpt_account_id: Option<String>,
     #[serde(default)]
@@ -266,6 +274,9 @@ struct AccountLoginContext<'a> {
 /// 持久化的账号数据
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CodexAccountData {
+    /// While Codex itself owns the file, it is responsible for rotating this login.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    imported_from_codex: bool,
     /// 本地稳定账号 ID（同时作为 HashMap 的 key）
     pub account_id: String,
     /// 上游 ChatGPT workspace ID（用于 chatgpt-account-id 请求头）
@@ -870,18 +881,16 @@ impl CodexOAuthManager {
         // 快路径：确认账号存在后读缓存
         {
             let accounts = self.accounts.read().await;
-            if !accounts.contains_key(account_id) {
-                return Err(CodexOAuthError::AccountNotFound(account_id.to_string()));
-            }
+            let account = accounts
+                .get(account_id)
+                .ok_or_else(|| CodexOAuthError::AccountNotFound(account_id.to_string()))?;
             let tokens = self.access_tokens.read().await;
             if let Some(cached) = tokens.get(account_id) {
-                if !cached.is_expiring_soon() {
+                if !account.imported_from_codex && !cached.is_expiring_soon() {
                     return Ok(cached.clone());
                 }
             }
         }
-
-        log::info!("[CodexOAuth] 账号 {account_id} 的 access_token 需要刷新");
 
         let refresh_lock = self.get_refresh_lock(account_id).await;
         let _guard = refresh_lock.lock().await;
@@ -895,6 +904,9 @@ impl CodexOAuthManager {
         &self,
         account_id: &str,
     ) -> Result<CachedAccessToken, CodexOAuthError> {
+        if let Some(access) = self.native_access(account_id).await? {
+            return Ok(access);
+        }
         // Codex CLI may have advanced the shared refresh-token generation since
         // this manager last used the account. Reload it under the same per-account
         // lock before deciding whether a network refresh is necessary.
@@ -1600,6 +1612,7 @@ impl CodexOAuthManager {
     ) -> Result<(), CodexOAuthError> {
         let obtained_at_ms = chrono::Utc::now().timestamp_millis();
         let data = CodexAccountData {
+            imported_from_codex: false,
             account_id: account_id.to_string(),
             chatgpt_account_id: Some(chatgpt_account_id.to_string()),
             email: Some(format!("{account_id}@example.test")),
@@ -1755,6 +1768,7 @@ impl CodexOAuthManager {
         }
 
         let data = CodexAccountData {
+            imported_from_codex: false,
             account_id: account_id.clone(),
             chatgpt_account_id: Some(chatgpt_account_id),
             email,
@@ -1763,8 +1777,6 @@ impl CodexOAuthManager {
             id_token,
             token_updated_at_ms: now_ms,
         };
-
-        let account = GitHubAccount::from(&data);
 
         // Linearize cancel/newer-flow against the actual commit, after waiting
         // for the account lock. Holding both guards through persistence means
@@ -1800,37 +1812,26 @@ impl CodexOAuthManager {
             None
         };
 
+        self.persist_login(data, initial_access_token).await
+    }
+
+    // Caller holds the lifecycle lock and, for replacement, the account lock.
+    async fn persist_login(
+        &self,
+        data: CodexAccountData,
+        initial_access_token: Option<CachedAccessToken>,
+    ) -> Result<GitHubAccount, CodexOAuthError> {
+        let account_id = data.account_id.clone();
+        let account = GitHubAccount::from(&data);
         // Persist a prospective snapshot before publishing new credentials to
         // readers. A failed atomic write therefore leaves the target account
         // and its access-token cache untouched.
         let _persist = self.storage_lock.lock().await;
         let mut persisted_accounts = self.accounts.read().await.clone();
-        let new_identity = data
-            .id_token
-            .as_deref()
-            .and_then(crate::codex_config::extract_codex_id_token_user_identity);
-        let duplicate_exists = new_identity.as_deref().is_some_and(|new_identity| {
-            persisted_accounts
-                .iter()
-                .filter(|(existing_id, _)| existing_id.as_str() != account_id.as_str())
-                .any(|(_, existing)| {
-                    existing
-                        .chatgpt_account_id
-                        .as_deref()
-                        .unwrap_or(existing.account_id.as_str())
-                        == data
-                            .chatgpt_account_id
-                            .as_deref()
-                            .unwrap_or(data.account_id.as_str())
-                        && existing
-                            .id_token
-                            .as_deref()
-                            .and_then(crate::codex_config::extract_codex_id_token_user_identity)
-                            .as_deref()
-                            == Some(new_identity)
-                })
-        });
-        if duplicate_exists {
+        if persisted_accounts
+            .iter()
+            .any(|(id, existing)| id != &account_id && existing.same_identity(&data))
+        {
             return Err(CodexOAuthError::DuplicateAccount);
         }
         persisted_accounts.insert(account_id.clone(), data.clone());
@@ -1940,9 +1941,42 @@ impl CodexOAuthManager {
         account_id: &str,
     ) -> Result<(), CodexOAuthError> {
         let _persist = self.storage_lock.lock().await;
+        let Some(store) = self.read_checked_store().await? else {
+            return Ok(());
+        };
+        if store.accounts.contains_key(account_id) {
+            return Err(CodexOAuthError::TokenFetchFailed(
+                "Codex 账号仍在磁盘存储中，请重启应用后重试".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn validate_local_store(&self) -> Result<(), CodexOAuthError> {
+        let _persist = self.storage_lock.lock().await;
+        if let Some(store) = self.read_checked_store().await? {
+            let accounts = self.accounts.read().await;
+            if store.accounts.len() != accounts.len()
+                || store.accounts.iter().any(|(id, disk)| {
+                    accounts.get(id).is_none_or(|a| {
+                        a.refresh_token != disk.refresh_token
+                            || a.id_token != disk.id_token
+                            || a.chatgpt_account_id != disk.chatgpt_account_id
+                    })
+                })
+            {
+                return Err(CodexOAuthError::IoError(
+                    "Codex 账号存储已变更，请重启应用后重试".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    async fn read_checked_store(&self) -> Result<Option<CodexOAuthStore>, CodexOAuthError> {
         if !self.storage_path.try_exists()? {
             if self.accounts.read().await.is_empty() {
-                return Ok(());
+                return Ok(None);
             }
             return Err(CodexOAuthError::TokenFetchFailed(
                 "Codex 账号存储缺失但内存中仍有账号，请重启应用后重试".to_string(),
@@ -1970,67 +2004,17 @@ impl CodexOAuthManager {
                 "Codex 账号存储版本或账号索引无效".to_string(),
             ));
         }
-        if store.accounts.contains_key(account_id) {
-            return Err(CodexOAuthError::TokenFetchFailed(
-                "Codex 账号仍在磁盘存储中，请重启应用后重试".to_string(),
-            ));
-        }
-        Ok(())
+        Ok(Some(store))
     }
 
     fn write_store_atomic(&self, content: &str) -> Result<(), CodexOAuthError> {
-        if let Some(parent) = self.storage_path.parent() {
-            fs::create_dir_all(parent)?;
+        // The account store is private to this app, unlike user-managed
+        // configuration symlinks. Never follow it into another login file.
+        if self.storage_path.is_symlink() {
+            return Err(CodexOAuthError::IoError("账号存储不能是符号链接".into()));
         }
-
-        let parent = self
-            .storage_path
-            .parent()
-            .ok_or_else(|| CodexOAuthError::IoError("无效的存储路径".to_string()))?;
-        let file_name = self
-            .storage_path
-            .file_name()
-            .ok_or_else(|| CodexOAuthError::IoError("无效的存储文件名".to_string()))?
-            .to_string_lossy()
-            .to_string();
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let tmp_path = parent.join(format!("{file_name}.tmp.{ts}"));
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-            let mut file = fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .mode(0o600)
-                .open(&tmp_path)?;
-            file.write_all(content.as_bytes())?;
-            file.flush()?;
-
-            fs::rename(&tmp_path, &self.storage_path)?;
-            fs::set_permissions(&self.storage_path, fs::Permissions::from_mode(0o600))?;
-        }
-
-        #[cfg(windows)]
-        {
-            let mut file = fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&tmp_path)?;
-            file.write_all(content.as_bytes())?;
-            file.flush()?;
-
-            if self.storage_path.exists() {
-                let _ = fs::remove_file(&self.storage_path);
-            }
-            fs::rename(&tmp_path, &self.storage_path)?;
-        }
-
-        Ok(())
+        crate::config::write_text_file_private(&self.storage_path, content)
+            .map_err(|error| CodexOAuthError::IoError(error.to_string()))
     }
 
     fn load_from_disk_sync(&self) -> Result<(), CodexOAuthError> {

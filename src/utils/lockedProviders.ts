@@ -28,6 +28,10 @@ const OFFICIAL_PROVIDER_IDS: Partial<Record<AppId, string>> = {
   grokbuild: "grokbuild-official",
 };
 
+export function isCodexAccountCard(id?: string) {
+  return !!id && /^codex-account-[0-9a-f]{64}$/.test(id);
+}
+
 export function isPuppyRouterProvider(
   provider: Provider | undefined | null,
   appId?: AppId,
@@ -71,5 +75,6 @@ export function restartNoticeProvider(app: AppId, id: string): string | null {
   )
     return null;
   if (PUPPYROUTER_PROVIDER_IDS[app] === id) return "PuppyRouter";
+  if (app === "codex" && isCodexAccountCard(id)) return "ChatGPT";
   return OFFICIAL_PROVIDER_IDS[app] === id ? "Official" : null;
 }

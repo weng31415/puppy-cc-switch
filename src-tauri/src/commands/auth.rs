@@ -398,6 +398,9 @@ pub async fn auth_poll_for_account(
     };
     if matches!(&result, Ok(Some(_))) {
         crate::tray::schedule_tray_status_check(&app);
+        if auth_provider == AUTH_PROVIDER_CODEX_OAUTH {
+            super::codex_oauth::sync_codex_account_cards(app_state.inner()).await?;
+        }
     }
     result
 }

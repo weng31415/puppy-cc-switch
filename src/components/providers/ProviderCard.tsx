@@ -1,4 +1,4 @@
-import { isLockedProvider } from "@/utils/lockedProviders";
+import { isCodexAccountCard, isLockedProvider } from "@/utils/lockedProviders";
 import { useMemo, useState, useEffect } from "react";
 import {
   AlertTriangle,
@@ -257,6 +257,10 @@ export function ProviderCard({
       account.id ===
       (managedCodexAccountId ?? codexAuthStatus?.default_account_id),
   );
+  const managedCard =
+    isBoundCodexOfficial &&
+    isCodexAccountCard(provider.id) &&
+    !!managedCodexAccount;
   const manualNote = provider.notes?.trim() || undefined;
   const providerNameIncludesAccountLogin = Boolean(
     managedCodexAccount?.login &&
@@ -853,19 +857,27 @@ export function ProviderCard({
           <ProviderCardActions
             providerName={provider.name}
             presentation={
-              isLockedProvider(provider, appId)
+              managedCard
                 ? {
                     ...presentation,
-                    deleteDisabledReason: t("provider.lockedProvider", {
-                      defaultValue: "内置供应商无法删除",
-                    }),
+                    deleteDisabledReason: t(
+                      "authCenter.group.chatgptCardManaged",
+                    ),
                   }
-                : presentation
+                : isLockedProvider(provider, appId)
+                  ? {
+                      ...presentation,
+                      deleteDisabledReason: t("provider.lockedProvider", {
+                        defaultValue: "内置供应商无法删除",
+                      }),
+                    }
+                  : presentation
             }
             onEdit={() => onEdit(provider)}
             onDelete={() => onDelete(provider)}
             onDuplicate={
               onDuplicate &&
+              !managedCard &&
               !isLockedProvider(provider, appId) &&
               !(appId === "kimi" && isOfficial)
                 ? () => onDuplicate(provider)

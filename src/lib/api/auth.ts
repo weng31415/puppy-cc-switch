@@ -107,6 +107,19 @@ export async function authGetStatus(
   });
 }
 
+export type CodexLocalLogin =
+  | { kind: "unavailable" | "incomplete" }
+  | { kind: "available"; login: string; identity: string }
+  | { kind: "collected"; id: string };
+
+export function codexLocalChatgptLogin(): Promise<CodexLocalLogin> {
+  return invoke<CodexLocalLogin>("codex_local_chatgpt_login");
+}
+
+export function collectCodexLocalLogin(identity: string): Promise<void> {
+  return invoke<void>("collect_codex_local_login", { identity });
+}
+
 export async function authRemoveAccount(
   authProvider: ManagedAuthProvider,
   accountId: string,

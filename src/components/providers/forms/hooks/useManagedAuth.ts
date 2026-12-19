@@ -212,6 +212,11 @@ export function useManagedAuth(
             setPollingState("success");
             await refetchStatus();
             await queryClient.invalidateQueries({ queryKey });
+            if (authProvider === "codex_oauth") {
+              await queryClient.invalidateQueries({
+                queryKey: ["providers", "codex"],
+              });
+            }
             if (completionGeneration !== flowGenerationRef.current) return;
             setPollingState("idle");
             setDeviceCode(null);
@@ -228,6 +233,14 @@ export function useManagedAuth(
             void cancelBackendFlow(response.device_code);
             flowGenerationRef.current += 1;
             setPollingState("error");
+            if (
+              authProvider === "codex_oauth" &&
+              errorMessage === "codex_account_card_failed"
+            ) {
+              setError(t("authCenter.group.chatgptCardFailed"));
+              await refetchStatus();
+              return;
+            }
             setError(
               authProvider === "codex_oauth" &&
                 errorMessage === CODEX_OAUTH_DUPLICATE_ACCOUNT_ERROR

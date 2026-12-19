@@ -1285,6 +1285,9 @@ pub fn run() {
             if let Err(error) = crate::services::ProviderService::ensure_locked_puppyrouter_defaults(&app_state) {
                 log::error!("Unable to initialize PuppyRouter providers: {error}");
             }
+            if tauri::async_runtime::block_on(commands::sync_codex_account_cards(&app_state)).is_err() {
+                log::warn!("Could not initialize Codex account cards");
+            }
             if crate::services::provider::context_window::initialize(&app_state).is_err() {
                 log::warn!("Context window upgrade pending; retry on next launch");
             }
@@ -1642,6 +1645,8 @@ pub fn run() {
             commands::testUsageScript,
             // subscription quota
             commands::get_subscription_quota,
+            commands::codex_local_chatgpt_login,
+            commands::collect_codex_local_login,
             commands::get_codex_oauth_quota,
             commands::get_codex_oauth_models,
             commands::get_xai_oauth_models,

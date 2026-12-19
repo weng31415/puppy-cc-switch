@@ -39,6 +39,10 @@ pub(crate) struct LoginStash {
     /// 最近一次暂存的是谁：切回没有自己登录的官方卡（行里 `auth` 为空）时还它。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
+    /// The manager owns this generation. Keep only its device-local reference
+    /// so returning to Follow Codex login cannot restore an old refresh token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported: Option<String>,
     #[serde(default)]
     pub version: u32,
     /// 暂存文件已经存在。为 `false` 时内容是刚从官方行里的快照初始化出来的，要写一次。
@@ -115,12 +119,14 @@ impl LoginStash {
         Self {
             logins,
             last,
+            imported: None,
             version: STASH_VERSION,
             initialized: false,
         }
     }
 
     fn put(&mut self, auth: &Value) {
+        self.imported = None;
         let id = identity(auth);
         self.logins.insert(id.clone(), auth.clone());
         self.last = Some(id);
@@ -213,6 +219,8 @@ pub(crate) enum AuthTarget<'a> {
 }
 
 pub(crate) struct AuthInput<'a> {
+    pub imported_native: Option<&'a (String, Value)>,
+    pub restore_imported: Option<&'a (String, Value)>,
     /// live 的 `auth.json`（文件不存在为 `None`，解析不了的按非对象处理）。
     pub live: Option<&'a Value>,
     /// live 里是某个托管账号的登录（切走时要清掉，不进暂存）。
@@ -263,6 +271,7 @@ pub(crate) fn plan(input: AuthInput<'_>) -> AuthPlan {
                 }
             }
             stash.last = None;
+            stash.imported = None;
         }
     }
 
@@ -297,9 +306,28 @@ pub(crate) fn plan(input: AuthInput<'_>) -> AuthPlan {
             Some(Some(auth.clone()))
         }
         AuthTarget::Official { row_auth } => {
-            official(row_auth, native, managed || residue, &mut stash)
+            let restored = input.restore_imported.filter(|(id, _)| {
+                native.is_none()
+                    && stash.imported.as_ref() == Some(id)
+                    && !codex_auth_has_credential_login_material(row_auth)
+                    && !is_api_key_credential(row_auth)
+            });
+            if let Some((_, login)) = restored {
+                stash.imported = None;
+                Some(Some(login.clone()))
+            } else {
+                official(row_auth, native, managed || residue, &mut stash)
+            }
         }
     };
+
+    if let Some((id, login)) = input.imported_native {
+        let key = identity(login);
+        if stash.last.as_ref() == Some(&key) && stash.logins.get(&key) == Some(login) {
+            stash.take(&key);
+            stash.imported = Some(id.clone());
+        }
+    }
 
     // 只算 Codex 会拿来登录的东西（OAuth token、API Key 等），Bedrock 凭据和元数据不算。
     let login_on_disk = match &auth {
@@ -387,6 +415,8 @@ mod tests {
         stash: LoginStash,
     ) -> AuthInput<'a> {
         AuthInput {
+            imported_native: None,
+            restore_imported: None,
             live,
             live_is_managed: false,
             third_party_keys: &[],

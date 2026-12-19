@@ -519,6 +519,9 @@ export const handlers = [
       cacheHitRate: 0,
     }),
   ),
+  http.post(`${TAURI_ENDPOINT}/codex_local_chatgpt_login`, () =>
+    success({ kind: "unavailable" }),
+  ),
   http.post(`${TAURI_ENDPOINT}/auth_get_status`, async ({ request }) => {
     const { authProvider } = await withJson<{ authProvider: string }>(request);
     return success({

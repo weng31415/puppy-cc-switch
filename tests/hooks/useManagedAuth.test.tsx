@@ -3,6 +3,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useManagedAuth } from "@/components/providers/forms/hooks/useManagedAuth";
+import { useCodexOauth } from "@/components/providers/forms/hooks/useCodexOauth";
+import * as auth from "@/lib/api/auth";
 import { CODEX_OAUTH_DUPLICATE_ACCOUNT_ERROR } from "@/lib/api/auth";
 
 const apiMocks = vi.hoisted(() => ({
@@ -207,6 +209,49 @@ describe("useManagedAuth", () => {
     apiMocks.authCancelLogin.mockReset().mockResolvedValue(true);
     apiMocks.authRemoveAccount.mockReset().mockResolvedValue(undefined);
     apiMocks.authLogout.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("previews only in Accounts and refreshes Codex cards after explicit collection", async () => {
+    const client = new QueryClient();
+    client.setQueryData(["providers", "codex"], {});
+    const preview = vi.spyOn(auth, "codexLocalChatgptLogin").mockResolvedValue({
+      kind: "available",
+      login: "second@example.com",
+      identity: "login-id",
+    });
+    const collect = vi
+      .spyOn(auth, "collectCodexLocalLogin")
+      .mockResolvedValue(undefined);
+    const { result, rerender, unmount } = renderHook(
+      (mode: "select" | "manage") => useCodexOauth("browser", mode),
+      {
+        initialProps: "select" as "select" | "manage",
+        wrapper: createWrapper(client),
+      },
+    );
+    try {
+      await waitFor(() => expect(result.current.hasAnyAccount).toBe(true));
+      expect(preview).not.toHaveBeenCalled();
+      rerender("manage");
+      await waitFor(() =>
+        expect(result.current.localLogin?.kind).toBe("available"),
+      );
+      expect(collect).not.toHaveBeenCalled();
+      preview.mockResolvedValue({ kind: "collected", id: "acct-2" });
+      act(() => result.current.collectLocalLogin("login-id"));
+      await waitFor(() =>
+        expect(result.current.localLogin?.kind).toBe("collected"),
+      );
+      expect(collect).toHaveBeenCalledTimes(1);
+      expect(collect.mock.calls[0][0]).toBe("login-id");
+      expect(client.getQueryState(["providers", "codex"])?.isInvalidated).toBe(
+        true,
+      );
+    } finally {
+      unmount();
+      preview.mockRestore();
+      collect.mockRestore();
+    }
   });
 
   describe.each(["codex_oauth", "agy_oauth"] as const)(

@@ -5,6 +5,13 @@ All notable changes to puppyrouter app will be documented in this file.
 The format is based on Keep a Changelog,
 and this project adheres to Semantic Versioning.
 
+## PuppyRouter Tool 4.0.44
+
+- Save an existing file-based Codex login from Accounts → ChatGPT.
+- Create official Codex cards for saved accounts and recognize credentials refreshed by Codex when switching.
+- Distinguish the local Codex login from accounts saved in PuppyRouter.
+- Apply the 512K upgrade deferred in 4.0.43 and honor the choice to keep 128K.
+
 ## PuppyRouter Tool 4.0.43
 
 - Default Codex providers and fetched models without a known window to 512K.

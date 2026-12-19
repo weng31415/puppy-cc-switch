@@ -145,6 +145,9 @@ impl<'a> Owner<'a> {
 /// 拿写锁之前准备好的托管账号凭据和官方模型行。
 #[derive(Default)]
 pub(crate) struct Prepared {
+    // The native login may rotate even when the current card is unbound.
+    imported_native: Option<(String, Value)>,
+    restore_imported: Option<(String, Value)>,
     /// 目标托管账号和它的登录。
     target_login: Option<(String, Value)>,
     /// 要切走的托管账号，和采纳 CLI 轮换后记下的盘上 refresh token。
@@ -176,7 +179,36 @@ pub(crate) fn prepare(
     owner: &Owner<'_>,
     target: &Target<'_>,
 ) -> Result<Prepared, AppError> {
+    let has_imports = manager.has_imported_logins();
+    let imported_native = if has_imports {
+        let manager = manager.clone();
+        std::thread::spawn(move || tauri::async_runtime::block_on(manager.prepare_imported_login()))
+            .join()
+            .map_err(|_| AppError::Message("Codex 登录检查中断".into()))?
+            .map_err(|e| AppError::Message(e.to_string()))?
+    } else {
+        None
+    };
     let target_account = target_account(target);
+    let restore_imported = if has_imports
+        && target_account.is_none()
+        && imported_native.is_none()
+        && target_provider(target).is_some_and(|p| {
+            is_official(p) && !crate::codex_config::codex_auth_has_login_material(&row_auth(p))
+        }) {
+        let saved = load_stash(&DeviceStore::for_device(), &[], None)
+            .stash
+            .imported;
+        match saved.filter(|id| manager.is_imported_account(id)) {
+            Some(id) => Some((
+                id.clone(),
+                super::live::get_codex_managed_oauth_live_auth_value(manager.clone(), id)?,
+            )),
+            None => None,
+        }
+    } else {
+        None
+    };
     let target_login = match &target_account {
         Some(account) => Some((
             account.clone(),
@@ -199,6 +231,8 @@ pub(crate) fn prepare(
         None => None,
     };
     Ok(Prepared {
+        imported_native,
+        restore_imported,
         target_login,
         outgoing,
         ..Prepared::default()
@@ -297,6 +331,8 @@ fn predicted_auth(
     )
     .stash;
     let auth_plan = codex_login::plan(AuthInput {
+        imported_native: prepared.imported_native.as_ref(),
+        restore_imported: prepared.restore_imported.as_ref(),
         live: live.as_ref(),
         live_is_managed: live_is_managed(prepared, live.as_ref()),
         third_party_keys: &planned.retired_keys,
@@ -1230,6 +1266,13 @@ pub(crate) fn run_with_edits(
     let live_auth = auth_pre
         .as_deref()
         .map(|bytes| serde_json::from_slice::<Value>(bytes).unwrap_or(Value::Null));
+    if prepared
+        .imported_native
+        .as_ref()
+        .is_some_and(|(_, auth)| Some(auth) != live_auth.as_ref())
+    {
+        return Err(AppError::Message("Codex 登录已变化，请重新切换。".into()));
+    }
     let live_is_managed = live_is_managed(prepared, live_auth.as_ref());
     let outgoing_missing = prepared
         .outgoing
@@ -1243,6 +1286,8 @@ pub(crate) fn run_with_edits(
     } = load_stash(store, &planned.official_logins, live_auth.as_ref());
     let preserve = preserve_login(op);
     let auth_plan = codex_login::plan(AuthInput {
+        imported_native: prepared.imported_native.as_ref(),
+        restore_imported: prepared.restore_imported.as_ref(),
         live: live_auth.as_ref(),
         live_is_managed,
         third_party_keys: &planned.retired_keys,
@@ -1337,7 +1382,7 @@ pub(crate) fn run_with_edits(
                 .map(|bytes| guarded(marker_pre.as_deref(), WholeFile::Write(bytes)))
         }
         _ if marker_pre.is_some()
-            && ((live_is_managed && auth_plan.auth == Some(None)) || outgoing_missing) =>
+            && ((live_is_managed && auth_plan.auth.is_some()) || outgoing_missing) =>
         {
             Some(guarded(marker_pre.as_deref(), WholeFile::Delete))
         }

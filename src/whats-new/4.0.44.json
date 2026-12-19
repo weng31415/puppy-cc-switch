@@ -1,0 +1,32 @@
+{
+  "version": "4.0.44",
+  "items": [
+    {
+      "type": "new",
+      "zh": "授权中心支持一键收录本机 Codex 的 ChatGPT 登录。",
+      "zh-TW": "授權中心支援一鍵收錄本機 Codex 的 ChatGPT 登入。",
+      "en": "Save the current file-based Codex login in Accounts → ChatGPT.",
+      "ja": "端末の Codex ログインを「アカウント」に保存できるようになりました。"
+    },
+    {
+      "type": "improve",
+      "zh": "每个已添加的账号自动生成一张 Codex 官方卡，方便切换。",
+      "zh-TW": "每個已新增的帳號自動建立一張 Codex 官方卡，方便切換。",
+      "en": "Each saved account gets an official Codex card for switching.",
+      "ja": "保存したアカウントごとに切り替え用の Codex 公式カードを作成します。"
+    },
+    {
+      "type": "fix",
+      "zh": "授权中心会区分本机登录和已收录账号。",
+      "zh-TW": "授權中心會區分本機登入和已收錄帳號。",
+      "en": "Accounts now distinguishes the local Codex login from saved accounts.",
+      "ja": "端末のログインと保存済みアカウントを区別して表示します。"
+    }
+  ],
+  "details": {
+    "zh": "点击「收录当前账号」后，登录凭据会保存在本机。在 Codex 页启用对应卡片即可切换，按提示重启 Codex。在 4.0.43 选择「稍后」或关闭上下文升级提示的用户，本次将应用 512K。选择「保留 128K」的用户会保留原设置。",
+    "zh-TW": "按「收錄目前帳號」後，登入憑證會儲存在本機。在 Codex 頁啟用對應卡片即可切換，請依提示重新啟動 Codex。在 4.0.43 選擇「稍後」或關閉上下文升級提示的使用者，本次將套用 512K。選擇保留 128K 的使用者會沿用原設定。",
+    "en": "Save current account stores the login on this device. Activate the account’s card to switch and restart Codex if prompted. This upgrade applies the 512K change deferred in 4.0.43 and honors Keep 128K.",
+    "ja": "「現在のアカウントを保存」で認証情報を端末に保存します。カードを有効にして切り替え、必要に応じて Codex を再起動してください。4.0.43 で延期した 512K への更新を適用します。128K の維持を選んだ場合はその設定を引き継ぎます。"
+  }
+}

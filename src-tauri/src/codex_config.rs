@@ -1190,6 +1190,21 @@ pub(crate) fn codex_config_auth_store_mode(config_text: &str) -> CodexAuthStoreM
     }
 }
 
+/// Positive evidence for the Accounts page only. A file cannot establish
+/// the current login when Codex prefers a keyring or an ephemeral store.
+pub(crate) fn local_chatgpt_login() -> Option<Value> {
+    let config = read_codex_config_text().ok()?;
+    if codex_config_auth_store_mode(&config) != CodexAuthStoreMode::File {
+        return None;
+    }
+    let auth = read_json_file::<Value>(&get_codex_auth_path()).ok()?;
+    let chatgpt = matches!(
+        auth.as_object().map(codex_auth_resolved_mode),
+        Some(CodexResolvedAuthMode::Chatgpt | CodexResolvedAuthMode::ChatgptAuthTokens)
+    );
+    (chatgpt && codex_auth_has_openai_account_material(&auth)).then_some(auth)
+}
+
 /// True only when the auth carries material Codex itself authenticates with
 /// ahead of the API-key fallback: OAuth tokens or another first-class login
 /// carrier. Unlike `codex_auth_has_oauth_login_material`, pure metadata such

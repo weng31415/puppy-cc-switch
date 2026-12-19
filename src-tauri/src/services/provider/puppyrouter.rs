@@ -76,6 +76,9 @@ pub(crate) fn owns(app: &AppType, provider: &Provider) -> bool {
 }
 
 pub(crate) fn locked_row(state: &AppState, app: &AppType, id: &str) -> Result<bool, AppError> {
+    if *app == AppType::Codex && bound_codex_card(state, id)?.is_some() {
+        return Ok(true);
+    }
     if id != "puppyrouter-cloud" || !is_puppyrouter(app, id) {
         return Ok(is_locked(app, id));
     }
@@ -83,6 +86,21 @@ pub(crate) fn locked_row(state: &AppState, app: &AppType, id: &str) -> Result<bo
         .db
         .get_provider_by_id(id, app)?
         .is_some_and(|p| owns(app, &p)))
+}
+
+fn bound_codex_card(state: &AppState, id: &str) -> Result<Option<String>, AppError> {
+    if !id.starts_with("codex-account-") {
+        return Ok(None);
+    }
+    let Some(row) = state.db.get_provider_by_id(id, &AppType::Codex)? else {
+        return Ok(None);
+    };
+    Ok(
+        ProviderService::managed_codex_oauth_account_id(&row).filter(|account| {
+            crate::database::codex_account_card_id(account) == id
+                && state.codex_oauth_manager.has_local_account(account)
+        }),
+    )
 }
 
 pub(crate) fn is_default_official(app: &AppType, id: &str) -> bool {
@@ -106,6 +124,15 @@ pub(super) fn prepare_update(
     original_id: Option<&str>,
     provider: &mut Provider,
 ) -> Result<(), AppError> {
+    if *app == AppType::Codex {
+        if let Some(account) = bound_codex_card(state, &provider.id)? {
+            if ProviderService::managed_codex_oauth_account_id(provider) != Some(account) {
+                return Err(AppError::InvalidInput(
+                    "请在授权中心管理这张 Codex 官方卡的账号".into(),
+                ));
+            }
+        }
+    }
     if let Some(id) = original_id.filter(|id| *id != provider.id) {
         if locked_row(state, app, id)? || is_locked(app, &provider.id) {
             return Err(AppError::InvalidInput(

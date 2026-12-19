@@ -46,6 +46,60 @@ fn row_to_provider(row: &rusqlite::Row<'_>) -> rusqlite::Result<Provider> {
 }
 
 impl Database {
+    /// Create only missing official cards. Never project a login or change the
+    /// selected provider during account discovery, login or startup recovery.
+    pub(crate) fn ensure_codex_account_cards(
+        &self,
+        account_ids: &[String],
+    ) -> Result<(), AppError> {
+        if account_ids.is_empty() {
+            return Ok(());
+        }
+        use crate::database::dao::providers_seed::{CODEX_OFFICIAL_PROVIDER_ID, OFFICIAL_SEEDS};
+        let seed = OFFICIAL_SEEDS
+            .iter()
+            .find(|s| s.id == CODEX_OFFICIAL_PROVIDER_ID)
+            .expect("built-in Codex provider");
+        let mut conn = lock_conn!(self.conn);
+        let tx = conn
+            .transaction()
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        for account_id in account_ids {
+            let id = codex_account_card_id(account_id);
+            let name = codex_account_card_name(&id);
+            let metadata = serde_json::json!({
+                "providerType": "codex_oauth",
+                "authBinding": {
+                    "source": "managed_account",
+                    "authProvider": "codex_oauth",
+                    "accountId": account_id,
+                }
+            });
+            tx.execute(
+                "INSERT INTO providers
+                    (id, app_type, name, settings_config, website_url, category,
+                     created_at, sort_index, icon, icon_color, meta)
+                 SELECT ?1, 'codex', ?2, ?3, ?4, 'official', ?5,
+                        (SELECT COALESCE(MAX(sort_index), -1) + 1 FROM providers WHERE app_type = 'codex'),
+                        ?6, ?7, ?8
+                 WHERE NOT EXISTS (
+                    SELECT 1 FROM providers WHERE app_type = 'codex'
+                      AND json_valid(meta)
+                      AND json_extract(meta, '$.authBinding.source') = 'managed_account'
+                      AND json_extract(meta, '$.authBinding.authProvider') = 'codex_oauth'
+                      AND trim(json_extract(meta, '$.authBinding.accountId')) = ?9
+                 )",
+                params![
+                    id, name, seed.settings_config_json, seed.website_url,
+                    chrono::Utc::now().timestamp_millis(), seed.icon, seed.icon_color,
+                    metadata.to_string(), account_id
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        }
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))
+    }
+
     /// Detach Codex providers bound to these deleted local accounts, atomically.
     /// Only this device's account IDs are passed in: provider rows sync across
     /// devices, and a row bound to another device's account must stay bound.
@@ -57,6 +111,11 @@ impl Database {
         if account_ids.is_empty() {
             return Ok(Vec::new());
         }
+        let local_current = crate::settings::get_current_provider(&AppType::Codex);
+        let mode = crate::mode::state::mode_state(
+            &crate::live::engine::DeviceStore::for_device(),
+            "codex",
+        );
         let mut conn = lock_conn!(self.conn);
         let tx = conn
             .transaction()
@@ -88,8 +147,37 @@ impl Database {
         };
         let mut affected = Vec::new();
         for (id, meta_text, settings_text, category, bound) in rows {
-            if !bound.is_some_and(|bound| account_ids.iter().any(|id| id.trim() == bound)) {
+            let Some(bound) = bound.filter(|bound| account_ids.iter().any(|id| id.trim() == bound))
+            else {
                 continue;
+            };
+            // Keep active or customized cards as ordinary follow-login cards.
+            if id == codex_account_card_id(&bound)
+                && local_current.as_deref() != Some(&id)
+                && mode
+                    .as_ref()
+                    .is_ok_and(|m| m.proxy_route.as_ref() != Some(&id))
+            {
+                let seed = super::providers_seed::OFFICIAL_SEEDS
+                    .iter()
+                    .find(|s| s.app_type == AppType::Codex)
+                    .expect("built-in Codex provider");
+                let removed = tx.execute(
+                    "DELETE FROM providers WHERE app_type = 'codex' AND id = ?1 AND is_current = 0
+                     AND category = 'official' AND name = ?2 AND COALESCE(notes, '') = ''
+                     AND website_url = ?4 AND icon = ?5 AND icon_color = ?6
+                     AND json(settings_config) = json(?3) AND NOT EXISTS
+                     (SELECT 1 FROM json_each(meta) WHERE key NOT IN ('authBinding', 'providerType'))",
+                    params![
+                        id, codex_account_card_name(&id), seed.settings_config_json,
+                        seed.website_url, seed.icon, seed.icon_color
+                    ],
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
+                if removed == 1 {
+                    affected.push(id);
+                    continue;
+                }
             }
             let parse_error = |error: serde_json::Error| {
                 AppError::Database(format!("供应商 {id} 配置无效: {error}"))
@@ -931,6 +1019,17 @@ impl Database {
 
         Ok(true)
     }
+}
+
+fn codex_account_card_name(id: &str) -> String {
+    format!("ChatGPT · {}", &id[id.len() - 6..])
+}
+
+pub(crate) fn codex_account_card_id(account_id: &str) -> String {
+    format!(
+        "codex-account-{}",
+        crate::live::engine::sha256_hex(account_id.as_bytes())
+    )
 }
 
 #[cfg(test)]

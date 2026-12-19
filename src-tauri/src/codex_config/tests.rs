@@ -401,6 +401,36 @@ fn legacy_managed_marker_removal_requires_manager_identity() {
 }
 
 #[test]
+#[serial]
+fn local_chatgpt_hint_requires_file_login_material_and_preserves_auth() {
+    let _home = TestHome::new();
+    fs::create_dir_all(get_codex_config_dir()).unwrap();
+    let path = get_codex_auth_path();
+    assert!(local_chatgpt_login().is_none());
+    for text in [
+        "{",
+        r#"{"auth_mode":"chatgpt","tokens":{"account_id":"fixture"}}"#,
+        r#"{"auth_mode":"apikey","OPENAI_API_KEY":"fixture","tokens":{"access_token":"old"}}"#,
+        r#"{"personal_access_token":"fixture"}"#,
+    ] {
+        fs::write(&path, text).unwrap();
+        assert!(local_chatgpt_login().is_none());
+    }
+    let login = r#"{"auth_mode":"chatgpt","tokens":{"access_token":"fixture"}}"#;
+    fs::write(&path, login).unwrap();
+    assert!(local_chatgpt_login().is_some());
+    for store in ["keyring", "auto", "ephemeral", "unknown"] {
+        fs::write(
+            get_codex_config_path(),
+            format!("cli_auth_credentials_store = '{store}'\n"),
+        )
+        .unwrap();
+        assert!(local_chatgpt_login().is_none());
+    }
+    assert_eq!(fs::read_to_string(path).unwrap(), login);
+}
+
+#[test]
 fn openai_account_material_mirrors_codex_account_probe() {
     assert!(codex_auth_has_openai_account_material(&json!({
         "OPENAI_API_KEY": "sk-test"

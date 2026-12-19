@@ -59,6 +59,7 @@ interface CodexOAuthSectionProps {
   allowUnboundSelectionWithoutStatus?: boolean;
   /** 固定展示原生 Codex 当前登录，不允许改绑 */
   nativeLoginOnly?: boolean;
+  boundCard?: boolean;
   /** 新建官方卡时不预选登录方式，要求用户明确选择 */
   requireExplicitSelection?: boolean;
   /** 是否开启 Codex FAST mode */
@@ -90,6 +91,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
   allowUnboundSelection = true,
   allowUnboundSelectionWithoutStatus = false,
   nativeLoginOnly = false,
+  boundCard = false,
   requireExplicitSelection = false,
   fastModeEnabled = false,
   onFastModeChange,
@@ -101,6 +103,9 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
 
   const {
     accounts,
+    localLogin,
+    collectLocalLogin,
+    isCollecting,
     defaultAccountId,
     isStatusSuccess,
     isStatusError,
@@ -119,7 +124,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
     setDefaultAccount,
     cancelAuth,
     refetchStatus,
-  } = useCodexOauth(loginMethod);
+  } = useCodexOauth(loginMethod, mode);
   const accountUsers = useManagedAccountUsers("codex_oauth", defaultAccountId);
   const [removeTarget, setRemoveTarget] =
     React.useState<ManagedAccountRemoveTarget | null>(null);
@@ -220,7 +225,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
         <Select
           value={accountSelectValue}
           onValueChange={handleAccountSelect}
-          disabled={nativeLoginOnly}
+          disabled={nativeLoginOnly || (boundCard && !!selectedAccount)}
         >
           <SelectTrigger
             className="h-10 min-w-0 rounded-lg bg-surface px-3 shadow-sm"
@@ -368,6 +373,11 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
 
         {/* 账号选择器 */}
         {accountSelect}
+        {boundCard && selectedAccount && (
+          <p className="text-caption text-fg-2">
+            {t("authCenter.group.chatgptCardManaged")}
+          </p>
+        )}
 
         {/* 所选账号需重新登录的内联提示 */}
         {selectedAccountNeedsReauth && (
@@ -417,6 +427,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
 
   // ── 授权中心（manage） ──
 
+  const offer = localLogin?.kind === "available" ? localLogin : null;
   const rows: GroupAccountRow[] = accounts.map((account) => {
     const date = signedInDate(account.authenticated_at, i18n.language);
     const needsReauth = !!account.reauth_required;
@@ -434,6 +445,11 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
             ),
           ]
         : [
+            localLogin?.kind === "collected" && localLogin.id === account.id
+              ? t("authCenter.group.chatgptLocalLogin", {
+                  defaultValue: "Codex 本机登录",
+                })
+              : null,
             plans[account.id],
             date
               ? t("authCenter.signedInOn", {
@@ -462,7 +478,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
       iconName="openai"
       help={t("authCenter.group.chatgptHelp", {
         defaultValue:
-          "用于 Claude Code、Claude Desktop 的 ChatGPT 预设，以及 Codex 官方登录绑定。没指定账号的供应商用「默认」账号。",
+          "收录本机登录或添加账号后，Codex 会为每个账号生成一张官方卡。点击卡片上的启用按钮即可切换。",
       })}
       helpSide={helpSide}
       accounts={rows}
@@ -471,10 +487,51 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
         defaultValue: "无法加载 ChatGPT 账号状态，请重试。",
       })}
       onRetryStatus={() => void refetchStatus()}
-      emptyText={t("authCenter.empty", {
-        defaultValue: "还没有登录 {{service}} 账号。",
-        service: "ChatGPT",
+      emptyText={t("authCenter.group.chatgptEmpty", {
+        defaultValue:
+          "授权中心尚未添加 ChatGPT 账号。已在 Codex 登录的账号可通过「跟随 Codex 登录」使用。",
       })}
+      chooser={
+        !isStatusSuccess || isAddingAccount || isPolling ? null : offer ? (
+          <div className="flex flex-wrap items-center gap-3 border-t border-border py-3 pe-3 ps-4">
+            <div className="min-w-0 flex-1">
+              <div
+                className="truncate text-body font-medium"
+                title={offer.login}
+              >
+                {offer.login}
+              </div>
+              <div className="text-caption text-fg-2">
+                {t("authCenter.group.chatgptLocalHint", {
+                  defaultValue:
+                    "收录后，PuppyRouter 会在本机保存登录凭据并生成 Codex 官方卡。",
+                })}
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="neutral"
+              size="compact"
+              disabled={
+                isCollecting || isRemovingAccount || isSettingDefaultAccount
+              }
+              onClick={() => collectLocalLogin(offer.identity)}
+            >
+              {isCollecting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {t("authCenter.group.chatgptCollect", {
+                defaultValue: "收录当前账号",
+              })}
+            </Button>
+          </div>
+        ) : localLogin?.kind === "incomplete" ? (
+          <div className="border-t border-border py-3 pe-3 ps-4 text-caption text-fg-2">
+            {t("authCenter.group.chatgptIncomplete", {
+              defaultValue:
+                "Codex 本机登录信息不完整，请通过「添加账号」授权。",
+            })}
+          </div>
+        ) : null
+      }
       onAdd={addAccount}
       loginControl={
         <Select
@@ -519,6 +576,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
       <ManagedAccountRemoveDialog
         target={removeTarget}
         serviceName="ChatGPT"
+        note={t("authCenter.group.chatgptRemoveNote")}
         users={
           removeTarget
             ? accountUsers(

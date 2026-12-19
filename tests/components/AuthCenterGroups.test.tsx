@@ -186,9 +186,67 @@ describe("Auth Center account groups", () => {
     mocks.useCodexOauth.mockReturnValue(auth);
     render(<CodexOAuthSection showAccountQuota />);
 
-    expect(screen.getByText("还没有登录 ChatGPT 账号。")).toBeInTheDocument();
+    expect(
+      screen.getByText(/授权中心尚未添加 ChatGPT 账号/),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "添加账号" }));
     expect(auth.addAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("collects only on click and offers a different native login alongside managed accounts", async () => {
+    const user = userEvent.setup();
+    const auth = {
+      ...baseAuth(),
+      localLogin: {
+        kind: "available",
+        login: "native@example.test",
+        identity: "preview-id",
+      },
+      collectLocalLogin: vi.fn(),
+    };
+    mocks.useCodexOauth.mockReturnValue(auth);
+    const { rerender } = render(<CodexOAuthSection />);
+    expect(screen.getByText("native@example.test")).toBeInTheDocument();
+    expect(screen.queryByText(/授权中心尚未添加/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/还没有登录/)).not.toBeInTheDocument();
+    expect(screen.queryByText("设为默认")).not.toBeInTheDocument();
+    expect(auth.addAccount).not.toHaveBeenCalled();
+    expect(auth.collectLocalLogin).not.toHaveBeenCalled();
+    const stored = account("managed", "managed@example.test", {
+      provider: "codex_oauth",
+    });
+    mocks.useCodexOauth.mockReturnValue({
+      ...auth,
+      accounts: [stored],
+      hasAnyAccount: true,
+    });
+    rerender(<CodexOAuthSection />);
+    await user.click(screen.getByRole("button", { name: "收录当前账号" }));
+    expect(auth.collectLocalLogin).toHaveBeenCalledWith("preview-id");
+    mocks.useCodexOauth.mockReturnValue({
+      ...auth,
+      accounts: [stored],
+      hasAnyAccount: true,
+      localLogin: { kind: "collected", id: "managed" },
+    });
+    rerender(<CodexOAuthSection />);
+    expect(screen.getByText("Codex 本机登录")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "收录当前账号" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("directs incomplete local logins to normal authorization", () => {
+    mocks.useCodexOauth.mockReturnValue({
+      ...baseAuth(),
+      localLogin: { kind: "incomplete" },
+    });
+    render(<CodexOAuthSection />);
+    expect(screen.getByText(/登录信息不完整/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加账号" })).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "收录当前账号" }),
+    ).not.toBeInTheDocument();
   });
 
   it("re-signs an expired xAI account and hides its quota", async () => {

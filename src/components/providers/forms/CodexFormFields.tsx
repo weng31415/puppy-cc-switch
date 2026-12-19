@@ -69,6 +69,7 @@ import {
 } from "lucide-react";
 import EndpointSpeedTest from "./EndpointSpeedTest";
 import { CodexOAuthSection } from "./CodexOAuthSection";
+import { isCodexAccountCard } from "@/utils/lockedProviders";
 import { CopilotAuthSection } from "./CopilotAuthSection";
 import {
   ApiKeySection,
@@ -1943,6 +1944,7 @@ export function CodexFormFields({
             codexOauthAllowUnboundSelectionWithoutStatus
           }
           nativeLoginOnly={codexOauthNativeLoginOnly}
+          boundCard={isCodexAccountCard(providerId)}
           requireExplicitSelection={codexOauthRequireExplicitSelection}
         />
       )}
