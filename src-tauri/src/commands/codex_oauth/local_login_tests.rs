@@ -1,6 +1,7 @@
 use super::*;
 use crate::codex_config::{get_codex_auth_path, get_codex_config_dir, get_codex_config_path};
 use crate::database::{Database, CODEX_OFFICIAL_PROVIDER_ID};
+use crate::mode::current::{provider_for, Purpose};
 use crate::services::ProviderService;
 use crate::test_support::TestHome;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -94,9 +95,7 @@ async fn collect_is_explicit_idempotent_and_preserves_native_login() {
         LocalLoginStatus::Collected { id } if id == cards[0].1)
     );
     assert_eq!(
-        state
-            .db
-            .get_current_provider(&AppType::Codex)
+        provider_for(&state.db, &AppType::Codex, Purpose::Direct)
             .unwrap()
             .as_deref(),
         Some(CODEX_OFFICIAL_PROVIDER_ID)
