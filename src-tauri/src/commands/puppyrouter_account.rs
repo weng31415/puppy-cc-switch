@@ -158,6 +158,7 @@ pub struct PuppyRouterApiKeyList {
 #[serde(rename_all = "camelCase")]
 pub struct PuppyRouterApplyKeyResult {
     pub synced: bool,
+    pub client_config_changed: bool,
     pub token_id: i64,
     pub name: String,
     pub masked_key: String,
@@ -462,6 +463,7 @@ async fn parse_authenticated_api_response<T: DeserializeOwned>(
     response: reqwest::Response,
 ) -> Result<(ApiResponse<T>, String), String> {
     if response.status() == StatusCode::UNAUTHORIZED {
+        let _login = ACTIVE_LOGIN.lock_recover();
         return Err(if clear_account_auth_state(state, Some(session))? {
             SESSION_EXPIRED_ERROR.to_string()
         } else {
@@ -907,7 +909,7 @@ async fn refresh_codex_model_catalog_from_puppyrouter(
     let preferred_model = codex_model_from_config(config_text);
 
     let fetched_models = crate::services::model_fetch::fetch_models(
-        &base_url, api_key, false, None, None, None, None,
+        &base_url, api_key, false, None, None, None, None, false,
     )
     .await?;
     let Some(model_catalog) = fetched_models_to_codex_catalog(
@@ -947,7 +949,7 @@ async fn prepare_puppyrouter_provider_for_app(
     state: &AppState,
     app_type: &AppType,
     api_key: &str,
-) -> Result<crate::provider::Provider, String> {
+) -> Result<(crate::provider::Provider, crate::provider::Provider), String> {
     let existing = state
         .db
         .get_provider_by_id(puppyrouter::provider_id(app_type), app_type)
@@ -964,18 +966,9 @@ async fn prepare_puppyrouter_provider_for_app(
         {
             log::warn!("PuppyRouter model catalog refresh failed; keeping saved models");
         }
-        // Fetching the catalog yields to the editor. A fresh apply can merge the user's latest edits.
-        let current = state
-            .db
-            .get_provider_by_id(&existing.id, app_type)
-            .map_err(|e| e.to_string())?;
-        if serde_json::to_value(current).map_err(|e| e.to_string())?
-            != serde_json::to_value(&existing).map_err(|e| e.to_string())?
-        {
-            return Err("模型列表加载期间供应商已更改，请重新选择密钥。".into());
-        }
     }
-    Ok(provider)
+    // The request may yield to an edit or switch. Recheck inside the writer.
+    Ok((existing, provider))
 }
 
 fn puppyrouter_provider_api_key_for_app(
@@ -1002,8 +995,7 @@ fn emit_universal_provider_synced(app: &AppHandle, target_app: &AppType, state: 
     let live = if target_app.spec().additive {
         crate::services::provider::provider_exists_in_live_config(target_app, id).unwrap_or(false)
     } else {
-        *target_app != AppType::Agy
-            && !crate::mode::current::is_proxy(target_app)
+        !crate::mode::current::is_proxy(target_app)
             && ProviderService::current(state, target_app.clone())
                 .is_ok_and(|current| current == id)
     };
@@ -1046,6 +1038,7 @@ pub async fn get_puppyrouter_account_status(
     };
 
     if response.status() == StatusCode::UNAUTHORIZED {
+        let _login = ACTIVE_LOGIN.lock_recover();
         return Ok(
             if clear_account_auth_state(state.inner(), Some(&session))? {
                 expired_account_status()
@@ -1355,6 +1348,7 @@ pub async fn apply_puppyrouter_api_key(
     token_id: i64,
     target_app: Option<String>,
     diagnostic_scope: Option<puppyrouter::diagnostics::Scope>,
+    diagnostic_selection: Option<String>,
 ) -> Result<PuppyRouterApplyKeyResult, String> {
     let target_app = parse_target_app(target_app)?;
     // Applying two selections at once must preserve both per-app choices.
@@ -1363,23 +1357,8 @@ pub async fn apply_puppyrouter_api_key(
     let session =
         read_session(state.inner())?.ok_or_else(|| "请先登录 PuppyRouter 账号。".to_string())?;
     let (token, full_key) = fetch_usable_key(state.inner(), &session, token_id).await?;
-    let provider =
+    let (original, provider) =
         prepare_puppyrouter_provider_for_app(state.inner(), &target_app, &full_key).await?;
-    if let Some(scope) = diagnostic_scope {
-        if selected_token_for_app(state.inner(), &target_app)?.map(|t| t.token_id) != Some(token_id)
-            || !puppyrouter::diagnostics::inspect(state.inner(), &target_app)
-                .await
-                .allows_cloud_repair(scope)
-        {
-            return Err("配置或选中的密钥已更改，请重新诊断。".into());
-        }
-    }
-    if !session_is_current(state.inner(), &session)? {
-        return Err("登录状态已更改，请重新选择密钥。".into());
-    }
-    ProviderService::update(state.inner(), target_app.clone(), None, provider)
-        .map_err(|e| e.to_string())?;
-
     let group = normalize_group(token.group.clone());
     let selected = StoredSelectedToken {
         token_id,
@@ -1388,11 +1367,37 @@ pub async fn apply_puppyrouter_api_key(
         group: group.clone(),
         applied_at: now_timestamp(),
     };
-    set_selected_token_for_app(state.inner(), &target_app, selected)?;
+    let writer = state.inner().clone();
+    let target = target_app.clone();
+    let client_config_changed = tauri::async_runtime::spawn_blocking(move || {
+        // No networking while holding this guard. A different account must
+        // never inherit the selection after an in-flight logout or expiry.
+        let _login = ACTIVE_LOGIN.lock_recover();
+        if !session_is_current(&writer, &session)? {
+            return Err("登录状态已更改，请重新选择密钥。".to_string());
+        }
+        if diagnostic_scope.is_some()
+            && selected_token_for_app(&writer, &target)?.map(|t| t.token_id) != Some(token_id)
+        {
+            return Err("配置或选中的密钥已更改，请重新诊断。".into());
+        }
+        let check = puppyrouter::CloudSelection {
+            original: &original,
+            diagnostic: diagnostic_scope.map(|scope| (scope, diagnostic_selection.as_deref())),
+        };
+        let outcome =
+            ProviderService::update_checked(&writer, target.clone(), None, provider, Some(check))
+                .map_err(|e| e.to_string())?;
+        set_selected_token_for_app(&writer, &target, selected)?;
+        Ok(outcome.client_config_changed)
+    })
+    .await
+    .map_err(|_| "PuppyRouter configuration update interrupted".to_string())??;
     emit_universal_provider_synced(&app, &target_app, state.inner());
 
     Ok(PuppyRouterApplyKeyResult {
         synced: true,
+        client_config_changed,
         token_id,
         name: token.name,
         masked_key: display_puppyrouter_api_key(&token.key),
@@ -1475,6 +1480,36 @@ pub async fn diagnose_puppyrouter_config(
 ) -> Result<puppyrouter::diagnostics::Report, String> {
     let app = AppType::from_str(&target_app)?;
     Ok(puppyrouter::diagnostics::inspect(state.inner(), &app).await)
+}
+
+#[tauri::command]
+pub async fn restore_current_puppyrouter_route(
+    state: State<'_, AppState>,
+    target_app: String,
+    selection: String,
+) -> Result<bool, String> {
+    let app = AppType::from_str(&target_app)?;
+    puppyrouter::diagnostics::restore_proxy(state.inner(), &app, &selection)
+        .await
+        .map_err(|_| "Could not restore the current route configuration".to_string())
+}
+
+#[tauri::command]
+pub async fn restore_current_official_provider(
+    state: State<'_, AppState>,
+    accounts: State<'_, super::AgyAccountState>,
+    target_app: String,
+    selection: String,
+) -> Result<bool, String> {
+    let app = AppType::from_str(&target_app)?;
+    let state = state.inner().clone();
+    let agy = accounts.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        puppyrouter::diagnostics::restore_official(&state, app, &selection, Some(&agy))
+    })
+    .await
+    .map_err(|_| "Official provider restoration interrupted".to_string())?
+    .map_err(|_| "Could not restore the current official provider".to_string())
 }
 
 #[tauri::command]
@@ -1787,7 +1822,7 @@ mod tests {
                 [Issue::NativeMissing],
                 "{app:?}"
             );
-            let enabled = if matches!(app, AppType::Kimi | AppType::Copilot) {
+            let enabled = if matches!(app, AppType::Kimi | AppType::Copilot | AppType::Qoder) {
                 ProviderService::add_to_live_config(&state, app.clone(), id)
             } else {
                 ProviderService::switch(&state, app.clone(), id).map(|_| ())
@@ -1836,11 +1871,21 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, official_snapshot).expect("seed official Grok Build live config");
 
-        let prepared =
+        let (original, prepared) =
             prepare_puppyrouter_provider_for_app(&state, &AppType::GrokBuild, "sk-cloud-selected")
                 .await
                 .expect("prepare local PuppyRouter provider");
-        ProviderService::update(&state, AppType::GrokBuild, None, prepared).unwrap();
+        ProviderService::update_checked(
+            &state,
+            AppType::GrokBuild,
+            None,
+            prepared,
+            Some(puppyrouter::CloudSelection {
+                original: &original,
+                diagnostic: None,
+            }),
+        )
+        .unwrap();
 
         assert_eq!(
             crate::grok_config::read_grok_live_settings().expect("read unchanged live config")

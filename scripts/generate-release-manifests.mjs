@@ -164,7 +164,7 @@ if (linuxArm) {
 
 const latest = {
   version,
-  notes: `PuppyRouter App ${release}`,
+  notes: `PuppyRouter Tool ${release}`,
   pub_date: publishedAt,
   platforms,
 };

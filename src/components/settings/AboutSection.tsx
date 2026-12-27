@@ -4,6 +4,7 @@ import {
   Download,
   ExternalLink,
   Globe,
+  GraduationCap,
   Info,
   Loader2,
   RefreshCw,
@@ -21,6 +22,7 @@ import { providersApi, settingsApi } from "@/lib/api";
 import { useUpdate } from "@/contexts/UpdateContext";
 import { Badge } from "@/components/ui/badge";
 import { WhatsNewDialog } from "@/components/WhatsNewDialog";
+import { startOnboardingTour } from "@/lib/onboardingTour";
 import { WHATS_NEW_ENTRIES, entriesUpTo } from "@/lib/whatsNew";
 import ccswitchLogo from "@/assets/icons/logo.svg";
 import { extractErrorMessage } from "@/utils/errorUtils";
@@ -209,7 +211,7 @@ export function AboutSection({
           className="h-10 w-10 shrink-0 p-1"
         />
         <div className="min-w-0 flex-1">
-          <div className="text-title text-fg-1">puppyrouter app</div>
+          <div className="text-title text-fg-1">PuppyRouter Tool</div>
           <div className="flex flex-wrap items-center gap-2 text-caption text-fg-2">
             {isLoadingVersion ? (
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -232,12 +234,17 @@ export function AboutSection({
           variant={hasUpdate ? "solid" : "neutral"}
           size="regular"
           onClick={handleCheckUpdate}
-          disabled={isChecking || isDownloading}
+          disabled={isChecking || isDownloading || autoUpdateDownloading}
         >
           {isDownloading ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {t("settings.updating")}
+            </>
+          ) : autoUpdateDownloading ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {t("autoUpdate.downloadingInline")}
             </>
           ) : hasUpdate ? (
             <>
@@ -346,6 +353,15 @@ export function AboutSection({
             {t("whatsNew.recentTitle")}
           </Button>
         )}
+        <Button
+          type="button"
+          variant="neutral"
+          size="compact"
+          onClick={startOnboardingTour}
+        >
+          <GraduationCap className="h-3.5 w-3.5" />
+          {t("tutorial.open")}
+        </Button>
       </div>
 
       <WhatsNewDialog

@@ -59,7 +59,7 @@ import { PUPPYROUTER_PROVIDER_IDS } from "@/utils/lockedProviders";
 import { useClientRestartNotice } from "@/contexts/ClientRestartContext";
 import {
   needsClientRestart,
-  routeChangeNeedsRestart,
+  routeSwitchNeedsRestart,
   routeSwitchNotification,
 } from "@/utils/routeSwitchNotification";
 import { Badge } from "@/components/ui/badge";
@@ -87,7 +87,7 @@ const AUTO_APPLY_APP_IDS: AppId[] = [...APP_IDS];
 const MANUAL_ONLY_APP_IDS: AppId[] = [];
 const PUPPYROUTER_WALLET_URL = "https://puppyrouter.com/console/topup";
 
-type DiagnoseFixAction = "cloud" | "live" | "enable";
+type DiagnoseFixAction = "cloud" | "live" | "enable" | "official" | "route";
 
 interface DiagnoseIssue {
   id: string;
@@ -99,7 +99,19 @@ interface DiagnoseResult {
   scope: PuppyRouterConfigReport["scope"];
   desktopKeyProtected?: boolean;
   selectedTokenId?: number;
+  effective?: PuppyRouterConfigReport["effective"];
+  selection?: string;
   issues: DiagnoseIssue[];
+}
+
+function isStagedNotice(id: string) {
+  return (
+    id === "ProviderNotCurrent" ||
+    id === "NativeMissing" ||
+    id === "ProxyNotSelected" ||
+    id === "SavedKeyMissing" ||
+    id === "CloudKeyMissing"
+  );
 }
 
 function canRewriteSelectedKey(result: DiagnoseResult) {
@@ -180,32 +192,56 @@ async function readDiagnosis(app: AppId): Promise<DiagnoseResult> {
     cloud.status === "fulfilled"
       ? cloudIssue(cloud.value)
       : { id: "CloudUnverified" };
-  const protectedConfig = report.issues.some(
-    (id) =>
-      id === "ProviderMissing" ||
-      id === "SavedConfigInvalid" ||
-      id === "ExternalAuth" ||
-      id === "NativeProfileConflict" ||
-      id === "NativeDisabled" ||
-      id === "ReadFailed" ||
-      id === "CodexConfigInvalid" ||
-      id === "DesktopUnsupported",
+  const officialDrift = report.issues.some(
+    (id) => id === "OfficialConfigMismatch" || id === "OfficialAccountMismatch",
   );
+  const protectedConfig =
+    officialDrift ||
+    report.issues.some(
+      (id) =>
+        id === "ProviderMissing" ||
+        id === "SavedConfigInvalid" ||
+        id === "ExternalAuth" ||
+        id === "NativeProfileConflict" ||
+        id === "NativeDisabled" ||
+        id === "ReadFailed" ||
+        id === "CodexConfigInvalid" ||
+        id === "DesktopUnsupported",
+    );
   const savedKeyMissing = report.issues.includes("SavedKeyMissing");
-  const issues = report.issues.map((id): DiagnoseIssue => {
-    const action = localFix(id, report.scope);
-    // Offline, an existing client can still be restored from its saved key.
-    const usableSource =
-      !cloudProblem ||
-      (action === "live" && cloudProblem.id === "CloudUnverified");
-    return {
-      id,
-      fixAction:
-        !protectedConfig && !savedKeyMissing && usableSource
-          ? action
-          : undefined,
-    };
-  });
+  const repairableRoute =
+    report.scope === "proxy" &&
+    report.selection &&
+    !cloudProblem &&
+    report.issues.every((id) =>
+      [
+        "ProxyConfigMismatch",
+        "DesktopProfile",
+        "KeyMismatch",
+        "KeyMissing",
+        "EndpointMismatch",
+      ].includes(id),
+    );
+  const issues = report.issues
+    .filter((id) => !(officialDrift && id === "ProviderNotCurrent"))
+    .map((id): DiagnoseIssue => {
+      if (id === "OfficialConfigMismatch" || id === "OfficialAccountMismatch")
+        return { id, fixAction: report.selection ? "official" : undefined };
+      if (repairableRoute)
+        return { id, fixAction: id === report.issues[0] ? "route" : undefined };
+      const action = localFix(id, report.scope);
+      // Offline, an existing client can still be restored from its saved key.
+      const usableSource =
+        !cloudProblem ||
+        (action === "live" && cloudProblem.id === "CloudUnverified");
+      return {
+        id,
+        fixAction:
+          !protectedConfig && !savedKeyMissing && usableSource
+            ? action
+            : undefined,
+      };
+    });
   if (cloudProblem)
     issues.unshift({
       id: cloudProblem.id,
@@ -215,6 +251,8 @@ async function readDiagnosis(app: AppId): Promise<DiagnoseResult> {
     app,
     scope: report.scope,
     desktopKeyProtected: report.desktopKeyProtected,
+    effective: report.effective,
+    selection: report.selection,
     issues,
     selectedTokenId:
       cloud.status === "fulfilled" ? cloud.value.selectedTokenId : undefined,
@@ -634,14 +672,16 @@ export function PuppyRouterAccountBanner({
       const app = APP_ICON_MAP[activeApp].label;
       const scope =
         usage?.status === "success" ? keyUsageFor(usage.data) : undefined;
-      if (usage?.status === "success" && usage.data?.scope === "direct") {
-        showRestart({ app: activeApp });
-      }
+      // Use the write result even if the subsequent query is stale or fails.
+      const changed =
+        result.clientConfigChanged ??
+        (usage?.status === "success" && usage.data?.scope === "direct");
+      if (changed) showRestart({ app: activeApp });
       toast.success(
         t("puppyrouterAccount.syncSuccess", { name: result.name, app }),
         {
           description:
-            scope === "direct" && needsClientRestart(activeApp)
+            changed && needsClientRestart(activeApp)
               ? t("mode.toast.restartHint", { app })
               : scope
                 ? t(`puppyrouterAccount.keyUsage.${scope}`, { app })
@@ -753,14 +793,18 @@ export function PuppyRouterAccountBanner({
       setDiagnoseResult(fresh);
       if (
         fresh.scope !== diagnoseResult.scope ||
+        fresh.selection !== diagnoseResult.selection ||
+        fresh.effective !== diagnoseResult.effective ||
         fresh.selectedTokenId !== diagnoseResult.selectedTokenId ||
         (issue === "rewrite"
           ? !canRewriteSelectedKey(fresh)
           : !fresh.issues.some(
               (i) => i.id === issue.id && i.fixAction === action,
             ))
-      )
+      ) {
+        toast.info(t("puppyrouterAccount.diagnoseRewriteChanged"));
         return;
+      }
 
       attemptedWrite = true;
       if (action === "rewrite") {
@@ -778,30 +822,56 @@ export function PuppyRouterAccountBanner({
         if (fresh.scope === "direct") confirmRestart();
         if (!waitingForRestart)
           toast.success(t("puppyrouterAccount.diagnoseRewritten"));
+      } else if (action === "official" || action === "route") {
+        if (!fresh.selection) return;
+        const restored =
+          action === "official"
+            ? await puppyrouterAccountApi.restoreOfficial(
+                activeApp,
+                fresh.selection,
+              )
+            : await puppyrouterAccountApi.restoreRoute(
+                activeApp,
+                fresh.selection,
+              );
+        if (generation !== diagnoseGeneration.current) return;
+        if (!restored) {
+          toast.info(t("puppyrouterAccount.diagnoseRewriteChanged"));
+          return;
+        }
+        confirmRestart();
+        await providersApi.updateTrayMenu().catch(() => undefined);
       } else if (action === "cloud") {
         if (fresh.selectedTokenId == null) return;
-        await puppyrouterAccountApi.applyApiKey(
+        const result = await puppyrouterAccountApi.applyApiKey(
           fresh.selectedTokenId,
           activeApp,
           fresh.scope,
+          fresh.selection,
         );
-        if (fresh.scope === "direct") confirmRestart();
+        if (result.clientConfigChanged ?? fresh.scope === "direct")
+          confirmRestart();
       } else if (action === "live") {
         const applied = await puppyrouterAccountApi.reapplyConfig(activeApp);
         if (applied && fresh.scope === "direct") confirmRestart();
       } else {
         const id = PUPPYROUTER_PROVIDER_IDS[activeApp];
-        if (activeApp === "kimi" || activeApp === "copilot") {
+        if (
+          activeApp === "kimi" ||
+          activeApp === "copilot" ||
+          activeApp === "qoder"
+        ) {
           await providersApi.addToLiveConfig(id, activeApp);
         } else {
           const result = await providersApi.switch(
             id,
             activeApp,
             issue !== "rewrite" && issue.id === "ProviderNotCurrent",
+            fresh.selection,
           );
           if (generation === diagnoseGeneration.current) {
             if (result?.route) {
-              if (routeChangeNeedsRestart(result.route, activeApp))
+              if (routeSwitchNeedsRestart(result.route, activeApp))
                 confirmRestart();
               toast.success(
                 routeSwitchNotification(
@@ -1344,6 +1414,17 @@ export function PuppyRouterAccountBanner({
           </DialogHeader>
 
           <div className="space-y-3 px-6 py-5">
+            {diagnoseResult?.effective && (
+              <div className="flex items-start gap-2 rounded-lg bg-muted/40 px-3 py-2 text-sm text-fg-2">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  {t(
+                    `puppyrouterAccount.effective.${diagnoseResult.effective}`,
+                    { app: APP_ICON_MAP[activeApp].label },
+                  )}
+                </span>
+              </div>
+            )}
             {diagnoseResult?.desktopKeyProtected && (
               <div
                 role="note"
@@ -1384,16 +1465,38 @@ export function PuppyRouterAccountBanner({
               )}
             {diagnoseResult && diagnoseResult.issues.length > 0 && (
               <div className="space-y-2">
-                <div className="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-200">
-                  {t("puppyrouterAccount.diagnoseIssuesTitle")}
+                <div
+                  className={cn(
+                    "text-xs font-medium uppercase tracking-wide",
+                    diagnoseResult.scope === "staged"
+                      ? "text-fg-2"
+                      : "text-amber-700 dark:text-amber-200",
+                  )}
+                >
+                  {t(
+                    diagnoseResult.scope === "staged"
+                      ? "puppyrouterAccount.diagnoseStagedTitle"
+                      : "puppyrouterAccount.diagnoseIssuesTitle",
+                  )}
                 </div>
                 {diagnoseResult.issues.map((issue) => (
                   <div
                     key={issue.id}
-                    className="flex flex-col gap-3 rounded-lg border border-amber-500/30 dark:border-amber-400/30 bg-amber-400/10 px-3 py-3 text-sm text-amber-950 dark:text-amber-50 sm:flex-row sm:items-center sm:justify-between"
+                    className={cn(
+                      "flex flex-col gap-3 rounded-lg border px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between",
+                      diagnoseResult.scope === "staged" &&
+                        isStagedNotice(issue.id)
+                        ? "border-border bg-muted/30 text-fg-2"
+                        : "border-amber-500/30 dark:border-amber-400/30 bg-amber-400/10 text-amber-950 dark:text-amber-50",
+                    )}
                   >
                     <div className="flex min-w-0 items-start gap-2">
-                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+                      {diagnoseResult.scope === "staged" &&
+                      isStagedNotice(issue.id) ? (
+                        <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      ) : (
+                        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+                      )}
                       <span className="min-w-0 whitespace-pre-line">
                         {t(`puppyrouterAccount.diagnose${issue.id}`, {
                           app: APP_ICON_MAP[activeApp].label,
@@ -1414,11 +1517,15 @@ export function PuppyRouterAccountBanner({
                         ) : (
                           <RefreshCw className="mr-2 h-4 w-4" />
                         )}
-                        {issue.fixAction === "cloud"
-                          ? t("puppyrouterAccount.diagnoseFixCloudKey")
-                          : issue.fixAction === "enable"
-                            ? t("puppyrouterAccount.diagnoseEnable")
-                            : t("puppyrouterAccount.diagnoseFixLiveConfig")}
+                        {issue.fixAction === "route"
+                          ? t("puppyrouterAccount.diagnoseRestoreRoute")
+                          : issue.fixAction === "official"
+                            ? t("puppyrouterAccount.diagnoseRestoreOfficial")
+                            : issue.fixAction === "cloud"
+                              ? t("puppyrouterAccount.diagnoseFixCloudKey")
+                              : issue.fixAction === "enable"
+                                ? t("puppyrouterAccount.diagnoseEnable")
+                                : t("puppyrouterAccount.diagnoseFixLiveConfig")}
                       </Button>
                     )}
                   </div>

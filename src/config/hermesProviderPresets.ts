@@ -7,30 +7,6 @@ import type { PresetTheme, TemplateValueConfig } from "./claudeProviderPresets";
 import type { PresetFamilyFields } from "./presetFamilies";
 
 /**
- * Marker field and source values that `hermes_config.rs::get_providers`
- * injects onto each settings payload. Same values as the Rust constants
- * `PROVIDER_SOURCE_FIELD` / `PROVIDER_SOURCE_CUSTOM_LIST` / `PROVIDER_SOURCE_DICT`;
- * tests/config/backendConstants.test.ts checks both.
- */
-export const HERMES_PROVIDER_SOURCE_FIELD = "_cc_source";
-export const HERMES_PROVIDER_SOURCE_CUSTOM_LIST = "custom_providers";
-export const HERMES_PROVIDER_SOURCE_DICT = "providers_dict";
-
-/**
- * True when the provider was sourced from Hermes' v12+ `providers:` dict —
- * puppyrouter app renders those read-only and routes edits to Hermes Web UI.
- */
-export function isHermesReadOnlyProvider(settingsConfig: unknown): boolean {
-  if (!settingsConfig || typeof settingsConfig !== "object") {
-    return false;
-  }
-  const marker = (settingsConfig as Record<string, unknown>)[
-    HERMES_PROVIDER_SOURCE_FIELD
-  ];
-  return marker === HERMES_PROVIDER_SOURCE_DICT;
-}
-
-/**
  * A model entry under a Hermes custom_provider.
  *
  * Serialized to YAML as a dict keyed by `id`:
@@ -150,14 +126,7 @@ const kimiModels = (): HermesModel[] => [
     name: "Kimi K3.1 Pro",
     context_length: 1048576,
   },
-  { id: "kimi-k2.7-code", name: "Kimi K2.7 Code" },
   { id: "kimi-k3", name: "Kimi K3", context_length: 1048576 },
-  {
-    id: "kimi-k2.7-code-highspeed",
-    name: "Kimi K2.7 Code HighSpeed",
-    context_length: 262144,
-  },
-  { id: "kimi-k2.6", name: "Kimi K2.6", context_length: 262144 },
 ];
 
 const packyCodeModels = (): HermesModel[] => [
@@ -184,7 +153,7 @@ const packyCodeModels = (): HermesModel[] => [
 ];
 
 const apiNebulaModels = (): HermesModel[] => [
-  { id: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
   { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
 ];
 
@@ -201,7 +170,7 @@ const grooRouteProModels = (): HermesModel[] => [
   },
 ];
 
-const vApiModels = (): HermesModel[] => [
+const claudeDashIdModels = (): HermesModel[] => [
   {
     id: "claude-opus-5-5",
     name: "Claude Opus 5.5",
@@ -238,7 +207,7 @@ const aiCodingModels = (): HermesModel[] => [
 ];
 
 const subRouterModels = (): HermesModel[] => [
-  { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", context_length: 272000 },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", context_length: 272000 },
   { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
 ];
 
@@ -250,12 +219,13 @@ const volcengineAgentPlanModels = (): HermesModel[] => [
 ];
 
 const sudoCodeUsModels = (): HermesModel[] => [
-  { id: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
   { id: "gpt-6-sol", name: "GPT-6 Sol", context_length: 272000 },
   { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
 ];
 
 const zhipuGlmModels = (): HermesModel[] => [
+  { id: "glm-5.4", name: "GLM-5.4", context_length: 1048576 },
   { id: "glm-5.3", name: "GLM-5.3" },
   { id: "glm-5.3-flash", name: "GLM-5.3-Flash", context_length: 1048576 },
 ];
@@ -265,20 +235,25 @@ const qwenAiPlatformModels = (): HermesModel[] => [
   { id: "qwen3.8-flash", name: "Qwen3.8 Flash", context_length: 983616 },
 ];
 
-const miniMaxModels = (): HermesModel[] => [
+const miniMaxPaygModels = (): HermesModel[] => [
+  { id: "MiniMax-M4", name: "MiniMax M4", supports_vision: true },
   {
     id: "MiniMax-M3.1-Flash",
     name: "MiniMax M3.1 Flash",
     supports_vision: true,
   },
-  { id: "MiniMax-M3", name: "MiniMax M3" },
+];
+
+const miniMaxPlanModels = (): HermesModel[] => [
+  ...miniMaxPaygModels(),
+  { id: "DeepSeek-Flash", name: "DeepSeek Flash", supports_vision: true },
 ];
 
 export const hermesProviderPresets: HermesProviderPreset[] = [
   {
     name: "TokenPlus",
     websiteUrl: "https://www.tokenplus.cn/",
-    apiKeyUrl: "https://www.tokenplus.cn",
+    apiKeyUrl: "https://www.tokenplus.cn/workspace",
     category: "aggregator",
     partnerPromotionKey: "tokenplus",
     icon: "tokenplus",
@@ -391,11 +366,11 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
   },
   {
     name: "PackyCode",
-    websiteUrl: "https://www.packyapi.ai",
-    apiKeyUrl: "https://www.packyapi.ai",
+    websiteUrl: "https://www.packyapi.net",
+    apiKeyUrl: "https://www.packyapi.net",
     settingsConfig: {
       name: "packycode",
-      base_url: "https://www.packyapi.ai",
+      base_url: "https://www.packyapi.net",
       api_key: "",
       api_mode: "anthropic_messages",
       models: packyCodeModels(),
@@ -410,11 +385,11 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
   },
   {
     name: "APINebula",
-    websiteUrl: "https://apinebula.ai",
-    apiKeyUrl: "https://apinebula.ai",
+    websiteUrl: "https://apinebula.cc",
+    apiKeyUrl: "https://apinebula.cc/VjM74M",
     settingsConfig: {
       name: "apinebula",
-      base_url: "https://apinebula.ai/v1",
+      base_url: "https://apinebula.cc/v1",
       api_key: "",
       api_mode: "chat_completions",
       models: apiNebulaModels(),
@@ -424,16 +399,16 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "apinebula",
     icon: "apinebula",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "apinebula" },
+      model: { default: "gpt-6.2-sol", provider: "apinebula" },
     },
   },
   {
     name: "AICodeMirror",
-    websiteUrl: "https://www.aicodemirror.ai",
-    apiKeyUrl: "https://www.aicodemirror.ai",
+    websiteUrl: "https://www.aicodemirror.net",
+    apiKeyUrl: "https://www.aicodemirror.net",
     settingsConfig: {
       name: "aicodemirror",
-      base_url: "https://api.aicodemirror.ai/api/claudecode",
+      base_url: "https://api.aicodemirror.net",
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
@@ -499,8 +474,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "chat_completions",
       models: [
+        { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
         { id: "gpt-6-astra", name: "GPT-6 Astra" },
-        { id: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
       ],
     },
     category: "aggregator",
@@ -508,7 +483,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "stringai",
     icon: "stringai",
     suggestedDefaults: {
-      model: { default: "gpt-6-astra", provider: "stringai" },
+      model: { default: "gpt-6.2-sol", provider: "stringai" },
     },
   },
   {
@@ -520,23 +495,23 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       base_url: "https://api.fenno.ai/v1",
       api_key: "",
       api_mode: "chat_completions",
-      models: [{ id: "gpt-6.1-sol", name: "GPT-6.1 Sol" }],
+      models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }],
     },
     category: "aggregator",
     isPartner: true,
     partnerPromotionKey: "fenno",
     icon: "fenno",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "fenno" },
+      model: { default: "gpt-6.2-sol", provider: "fenno" },
     },
   },
   {
     name: "RunAPI",
-    websiteUrl: "https://runapi.host",
-    apiKeyUrl: "https://runapi.host",
+    websiteUrl: "https://runapi.site",
+    apiKeyUrl: "https://runapi.site",
     settingsConfig: {
       name: "runapi",
-      base_url: "https://runapi.host",
+      base_url: "https://runapi.site",
       api_key: "",
       api_mode: "anthropic_messages",
       models: packyCodeModels(),
@@ -554,6 +529,71 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     },
     suggestedDefaults: {
       model: { default: "claude-sonnet-5-5", provider: "runapi" },
+    },
+  },
+  {
+    name: "LAYSO AI",
+    websiteUrl: "https://layso.ai",
+    apiKeyUrl: "https://www.layso.ai",
+    // Chat Completions 入口 /v1；GPT 各分组都有这两个 GPT 型号，DeepSeek 要 Key 选了它的分组或自动路由
+    // （layso.ai/api/pricing，2026-12-26），未用真 Key 验证。窗口按中转口径封顶 272K
+    settingsConfig: {
+      name: "layso_ai",
+      base_url: "https://api.layso.ai/v1",
+      api_key: "",
+      api_mode: "chat_completions",
+      models: [
+        {
+          id: "gpt-6.2-sol",
+          name: "GPT-6.2 Sol",
+          context_length: 272000,
+        },
+        {
+          id: "gpt-6.3-astra",
+          name: "GPT-6.3 Astra",
+          context_length: 272000,
+        },
+        {
+          id: "deepseek-v4.1-flash",
+          name: "DeepSeek V4.1 Flash",
+          context_length: 1000000,
+        },
+      ],
+    },
+    category: "aggregator",
+    isPartner: true,
+    partnerPromotionKey: "layso",
+    icon: "layso",
+    suggestedDefaults: {
+      model: { default: "gpt-6.2-sol", provider: "layso_ai" },
+    },
+  },
+  {
+    name: "ModelGo",
+    websiteUrl: "https://modelgo.ai",
+    apiKeyUrl: "https://modelgo.ai",
+    // 文档 modelgo.ai/docs/agents：OpenAI 兼容入口 /v1，走 Chat Completions；型号见
+    // modelgo.ai/models（2026-12-16），未用真 Key 验证。窗口按中转口径封顶 272K
+    settingsConfig: {
+      name: "modelgo",
+      base_url: "https://api.modelgo.ai/v1",
+      api_key: "",
+      api_mode: "chat_completions",
+      models: [
+        ...subRouterModels(),
+        {
+          id: "deepseek-flash",
+          name: "DeepSeek V4.1 Flash",
+          context_length: 1000000,
+        },
+      ],
+    },
+    category: "aggregator",
+    isPartner: true,
+    partnerPromotionKey: "modelgo",
+    icon: "modelgo",
+    suggestedDefaults: {
+      model: { default: "gpt-6.2-sol", provider: "modelgo" },
     },
   },
   {
@@ -590,8 +630,6 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     suggestedDefaults: {
       model: { default: "claude-opus-5-5", provider: "grooroute_pro" },
     },
-    isPartner: true,
-    partnerPromotionKey: "grooroute",
     icon: "grooroute",
   },
   {
@@ -612,25 +650,6 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     isPartner: true,
     partnerPromotionKey: "buytoken",
     icon: "buytoken",
-  },
-  {
-    name: "V-API",
-    websiteUrl: "https://gpt.ge",
-    apiKeyUrl: "https://gpt.ge",
-    settingsConfig: {
-      name: "vapi",
-      base_url: "https://api.gpt.ge",
-      api_key: "",
-      api_mode: "anthropic_messages",
-      models: vApiModels(),
-    },
-    category: "aggregator",
-    suggestedDefaults: {
-      model: { default: "claude-opus-5-5", provider: "vapi" },
-    },
-    isPartner: true,
-    partnerPromotionKey: "vapi",
-    icon: "vapi",
   },
   {
     name: "TokenFactory",
@@ -680,7 +699,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     // 只有 text）与国内 Token Plan 预设（262144）双重印证，非臆造
     name: "FluxA Token Plan",
     websiteUrl: "https://agentmarket.fluxapay.xyz/",
-    apiKeyUrl: "https://agentmarket.fluxapay.xyz",
+    apiKeyUrl: "https://agentmarket.fluxapay.xyz/marketplace/tokenplans",
     settingsConfig: {
       name: "fluxa_tokenplan",
       base_url: "https://api.baiduqianfan.ai/v2/tokenplan/team",
@@ -702,6 +721,50 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "fluxa",
     suggestedDefaults: {
       model: { default: "deepseek-v4.1-flash", provider: "fluxa_tokenplan" },
+    },
+  },
+  {
+    name: "SudoCode.chat",
+    family: "sudocode",
+    websiteUrl: "https://sudocode.chat",
+    apiKeyUrl: "https://sudocode.chat",
+    settingsConfig: {
+      name: "sudocode",
+      base_url: "https://api.sudocode.chat/v1",
+      api_key: "",
+      api_mode: "codex_responses",
+      models: [
+        { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
+        { id: "gpt-6-sol", name: "GPT-6 Sol", context_length: 272000 },
+        { id: "gpt-6-luna", name: "GPT-6 Luna", context_length: 272000 },
+        { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
+      ],
+    },
+    category: "third_party",
+    isPartner: true,
+    partnerPromotionKey: "sudocode",
+    icon: "sudocode",
+    suggestedDefaults: {
+      model: { default: "gpt-6.2-sol", provider: "sudocode" },
+    },
+  },
+  {
+    name: "SudoCode.us",
+    family: "sudocode",
+    websiteUrl: "https://sudocode.us",
+    apiKeyUrl: "https://sudocode.us",
+    settingsConfig: {
+      name: "sudocode_us",
+      base_url: "https://sudocode.us/v1",
+      api_key: "",
+      api_mode: "codex_responses",
+      models: sudoCodeUsModels(),
+    },
+    category: "third_party",
+    isPartner: true,
+    icon: "sudocode-us",
+    suggestedDefaults: {
+      model: { default: "gpt-6.2-sol", provider: "sudocode_us" },
     },
   },
   {
@@ -728,14 +791,14 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     name: "Qiniu",
     nameKey: "providerForm.presets.qiniu",
     websiteUrl: "https://s.qiniu.com/nMvAvy",
-    apiKeyUrl: "https://s.qiniu.com",
+    apiKeyUrl: "https://s.qiniu.com/nMvAvy",
     settingsConfig: {
       name: "qiniu",
       base_url: "https://api.qnaigc.com/v1",
       api_key: "",
       api_mode: "chat_completions",
       models: [
-        { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
+        { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", context_length: 272000 },
         { id: "moonshotai/kimi-k3", name: "Kimi K3", context_length: 1048576 },
         { id: "z-ai/glm-5.3", name: "GLM-5.3", context_length: 1048576 },
         {
@@ -750,13 +813,13 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "qiniu",
     icon: "qiniu",
     suggestedDefaults: {
-      model: { default: "gpt-6-astra", provider: "qiniu" },
+      model: { default: "gpt-6.2-sol", provider: "qiniu" },
     },
   },
   {
     name: "AICoding",
     websiteUrl: "https://aicoding.inc",
-    apiKeyUrl: "https://aicoding.inc",
+    apiKeyUrl: "https://aicoding.inc/i/CCSWITCH",
     settingsConfig: {
       name: "aicoding",
       base_url: "https://api.aicoding.inc",
@@ -789,7 +852,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "subrouter",
     icon: "subrouter",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "subrouter" },
+      model: { default: "gpt-6.2-sol", provider: "subrouter" },
     },
   },
   {
@@ -801,7 +864,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       base_url: "https://open.ospreyai.cn",
       api_key: "",
       api_mode: "anthropic_messages",
-      models: vApiModels(),
+      models: claudeDashIdModels(),
     },
     category: "aggregator",
     suggestedDefaults: {
@@ -822,7 +885,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "chat_completions",
       models: [
-        { id: "openai/gpt-6.1-sol", name: "GPT-6.1 Sol" },
+        { id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol" },
         {
           id: "openai/gpt-6-astra",
           name: "GPT-6 Astra",
@@ -836,16 +899,16 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "shengsuanyun",
     icon: "shengsuanyun",
     suggestedDefaults: {
-      model: { default: "openai/gpt-6.1-sol", provider: "shengsuanyun" },
+      model: { default: "openai/gpt-6.2-sol", provider: "shengsuanyun" },
     },
   },
   {
     name: "88API",
-    websiteUrl: "https://88api.ai",
-    apiKeyUrl: "https://88api.ai",
+    websiteUrl: "https://88api.net",
+    apiKeyUrl: "https://88api.net",
     settingsConfig: {
       name: "88api",
-      base_url: "https://api.88api.ai",
+      base_url: "https://api.88api.net",
       api_key: "",
       api_mode: "anthropic_messages",
       models: packyCodeModels(),
@@ -864,7 +927,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     apiKeyUrl: "https://apikey.fan",
     settingsConfig: {
       name: "apikeyfun",
-      base_url: "https://api.apikey.fan",
+      base_url: "https://ai.api.tm",
       api_key: "",
       api_mode: "anthropic_messages",
       models: packyCodeModels(),
@@ -879,11 +942,11 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
   },
   {
     name: "9527CODE",
-    websiteUrl: "https://9527.codes",
-    apiKeyUrl: "https://9527.codes",
+    websiteUrl: "https://9527code.fun",
+    apiKeyUrl: "https://9527code.fun",
     settingsConfig: {
       name: "9527code",
-      base_url: "https://9527.codes",
+      base_url: "https://9527code.fun",
       api_key: "",
       api_mode: "anthropic_messages",
       models: packyCodeModels(),
@@ -899,7 +962,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
   {
     name: "Code0",
     websiteUrl: "https://code0.ai",
-    apiKeyUrl: "https://code0.ai/agent/register/B2XHxGjGmRvqgznY",
+    apiKeyUrl: "https://code0.ai",
     settingsConfig: {
       name: "code0",
       base_url: "https://code0.ai/v1",
@@ -910,7 +973,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     category: "aggregator",
     icon: "code0",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "code0" },
+      model: { default: "gpt-6.2-sol", provider: "code0" },
     },
   },
   {
@@ -923,7 +986,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "chat_completions",
       models: [
-        { id: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
+        { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
         { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
         { id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
       ],
@@ -933,7 +996,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "teamorouter",
     icon: "teamorouter",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "teamorouter" },
+      model: { default: "gpt-6.2-sol", provider: "teamorouter" },
     },
   },
   {
@@ -945,7 +1008,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       base_url: "https://api.teamorouter.com",
       api_key: "",
       api_mode: "anthropic_messages",
-      models: vApiModels(),
+      models: claudeDashIdModels(),
     },
     category: "aggregator",
     isPartner: true,
@@ -1125,7 +1188,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     family: "siliconflow",
     regionKey: "cn",
     websiteUrl: "https://siliconflow.cn",
-    apiKeyUrl: "https://cloud.siliconflow.cn",
+    apiKeyUrl: "https://cloud.siliconflow.cn/i/YflgU2Ve",
     settingsConfig: {
       name: "siliconflow",
       base_url: "https://api.siliconflow.cn/v1",
@@ -1157,7 +1220,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     family: "siliconflow",
     regionKey: "intl",
     websiteUrl: "https://siliconflow.com",
-    apiKeyUrl: "https://cloud.siliconflow.cn",
+    apiKeyUrl: "https://cloud.siliconflow.cn/i/YflgU2Ve",
     settingsConfig: {
       name: "siliconflow_en",
       base_url: "https://api.siliconflow.com/v1",
@@ -1209,7 +1272,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "a6api",
     icon: "a6api",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "a6api" },
+      model: { default: "gpt-6.2-sol", provider: "a6api" },
     },
   },
   {
@@ -1225,7 +1288,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "chat_completions",
       models: [
-        { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
+        { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", context_length: 272000 },
         { id: "kimi-k3", name: "Kimi K3", context_length: 1048576 },
         { id: "glm-5.3", name: "GLM-5.3", context_length: 1000000 },
         {
@@ -1243,7 +1306,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "ucloud",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "gpt-6-astra", provider: "compshare" },
+      model: { default: "gpt-6.2-sol", provider: "compshare" },
     },
   },
   {
@@ -1258,7 +1321,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       base_url: "https://cp.compshare.cn/v1",
       api_key: "",
       api_mode: "chat_completions",
-      models: [{ id: "gpt-5.6-sol", name: "GPT-5.6 Sol" }],
+      models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }],
     },
     category: "aggregator",
     isPartner: true,
@@ -1266,7 +1329,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "ucloud",
     iconColor: "#000000",
     suggestedDefaults: {
-      model: { default: "gpt-5.6-sol", provider: "compshare_coding" },
+      model: { default: "gpt-6.2-sol", provider: "compshare_coding" },
     },
   },
   {
@@ -1279,14 +1342,13 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "chat_completions",
       models: [
-        { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", context_length: 272000 },
+        { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", context_length: 272000 },
       ],
     },
     category: "aggregator",
-    isPartner: true,
     icon: "ccsub",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "ccsub" },
+      model: { default: "gpt-6.2-sol", provider: "ccsub" },
     },
   },
   {
@@ -1360,8 +1422,6 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       models: aiCodingModels(),
     },
     category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "rightcode",
     icon: "rc",
     iconColor: "#E96B2C",
     suggestedDefaults: {
@@ -1417,59 +1477,13 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       base_url: "https://www.dmxapi.cn/v1",
       api_key: "",
       api_mode: "chat_completions",
-      models: [{ id: "gpt-6.1-sol", name: "GPT-6.1 Sol" }],
+      models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }],
     },
     category: "aggregator",
-    isPartner: true,
-    partnerPromotionKey: "dmxapi",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "dmxapi" },
+      model: { default: "gpt-6.2-sol", provider: "dmxapi" },
     },
     icon: "dmxapi",
-  },
-  {
-    name: "SudoCode.chat",
-    family: "sudocode",
-    websiteUrl: "https://sudocode.chat",
-    apiKeyUrl: "https://sudocode.chat",
-    settingsConfig: {
-      name: "sudocode",
-      base_url: "https://api.sudocode.chat/v1",
-      api_key: "",
-      api_mode: "codex_responses",
-      models: [
-        { id: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
-        { id: "gpt-6-sol", name: "GPT-6 Sol", context_length: 272000 },
-        { id: "gpt-6-luna", name: "GPT-6 Luna", context_length: 272000 },
-        { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
-      ],
-    },
-    category: "third_party",
-    isPartner: true,
-    partnerPromotionKey: "sudocode",
-    icon: "sudocode",
-    suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "sudocode" },
-    },
-  },
-  {
-    name: "SudoCode.us",
-    family: "sudocode",
-    websiteUrl: "https://sudocode.us",
-    apiKeyUrl: "https://sudocode.us",
-    settingsConfig: {
-      name: "sudocode_us",
-      base_url: "https://sudocode.us/v1",
-      api_key: "",
-      api_mode: "codex_responses",
-      models: sudoCodeUsModels(),
-    },
-    category: "third_party",
-    isPartner: true,
-    icon: "sudocode-us",
-    suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "sudocode_us" },
-    },
   },
   {
     name: "XycAi",
@@ -1487,7 +1501,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     partnerPromotionKey: "xycai",
     icon: "xycai",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "xycai" },
+      model: { default: "gpt-6.2-sol", provider: "xycai" },
     },
   },
   {
@@ -1505,7 +1519,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     },
     category: "aggregator",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "modelflare" },
+      model: { default: "gpt-6.2-sol", provider: "modelflare" },
     },
     isPartner: true,
     partnerPromotionKey: "modelflare",
@@ -1523,14 +1537,14 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "codex_responses",
       models: [
-        { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", context_length: 272000 },
+        { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", context_length: 272000 },
         { id: "gpt-6-astra", name: "GPT-6 Astra", context_length: 272000 },
         { id: "gpt-6-luna", name: "GPT-6 Luna", context_length: 272000 },
       ],
     },
     category: "aggregator",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "alltokens" },
+      model: { default: "gpt-6.2-sol", provider: "alltokens" },
     },
     isPartner: true,
     partnerPromotionKey: "alltokens",
@@ -1540,7 +1554,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     name: "AllTokens SI",
     websiteUrl: "https://alltokens.si",
     // 站点关闭了个人注册（/api/status 的 register_enabled=false），只能企业注册
-    apiKeyUrl: "https://alltokens.si",
+    apiKeyUrl: "https://alltokens.si/enterprise-register",
     settingsConfig: {
       name: "alltokens_si",
       // new-api 网关，目录见 alltokens.si/api/pricing（2026-10-19 核对）：GPT 分组
@@ -1552,11 +1566,72 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     },
     category: "aggregator",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "alltokens_si" },
+      model: { default: "gpt-6.2-sol", provider: "alltokens_si" },
     },
     isPartner: true,
     partnerPromotionKey: "alltokens_si",
     icon: "alltokens-si",
+  },
+  {
+    name: "APIONE",
+    websiteUrl: "https://apione.ai",
+    apiKeyUrl: "https://apione.ai",
+    settingsConfig: {
+      name: "apione",
+      // 文档 apione.ai/docs/guides/codex.md：base_url=https://api.apione.ai/v1、wire_api=responses；
+      // gpt-6.2-sol 见模型广场 apione.ai/zh/models（2026-11-28），/v1/models 要 Key，未用真 Key 验证
+      base_url: "https://api.apione.ai/v1",
+      api_key: "",
+      api_mode: "codex_responses",
+      models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }],
+    },
+    category: "aggregator",
+    suggestedDefaults: {
+      model: { default: "gpt-6.2-sol", provider: "apione" },
+    },
+    isPartner: true,
+    partnerPromotionKey: "apione",
+    icon: "apione",
+  },
+  {
+    name: "DeepRouter",
+    websiteUrl: "https://deeprouter.top",
+    apiKeyUrl: "https://deeprouter.top",
+    settingsConfig: {
+      name: "deeprouter",
+      base_url: "https://deeprouter.top",
+      api_key: "",
+      api_mode: "anthropic_messages",
+      models: grooRouteProModels(),
+    },
+    category: "aggregator",
+    suggestedDefaults: {
+      model: { default: "claude-opus-5-5", provider: "deeprouter" },
+    },
+    isPartner: true,
+    partnerPromotionKey: "deeprouter",
+    icon: "deeprouter",
+  },
+  {
+    name: "FastAIToken",
+    websiteUrl: "https://www.fastaitoken.com",
+    apiKeyUrl: "https://www.fastaitoken.com",
+    settingsConfig: {
+      name: "fastaitoken",
+      // Sub2API 网关：Key 绑定分组，GPT 要用 OpenAI 分组的 Key（docs.fastaitoken.com/docs/api-manual）；
+      // gpt-6.2-sol 见模型广场接口 /api/v1/model-plaza（2026-12-07），未用真 Key 验证
+      base_url: "https://www.fastaitoken.com/v1",
+      api_key: "",
+      api_mode: "codex_responses",
+      models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }],
+    },
+    category: "aggregator",
+    suggestedDefaults: {
+      model: { default: "gpt-6.2-sol", provider: "fastaitoken" },
+    },
+    isPartner: true,
+    partnerPromotionKey: "fastaitoken",
+    icon: "fastaitoken",
   },
   // ===== 非赞助商预设：应用内展示按显示名排序，此处文件顺序不影响展示 =====
   {
@@ -1591,7 +1666,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     category: "aggregator",
     icon: "amux",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "amux" },
+      model: { default: "gpt-6.2-sol", provider: "amux" },
     },
   },
   {
@@ -1666,8 +1741,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
           context_length: 1000000,
         },
         {
-          id: "openai/gpt-6.1-sol",
-          name: "GPT-6.1 Sol",
+          id: "openai/gpt-6.2-sol",
+          name: "GPT-6.2 Sol",
           context_length: 1050000,
         },
         {
@@ -1686,8 +1761,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
           context_length: 1050000,
         },
         {
-          id: "google/gemini-4-argon",
-          name: "Gemini 4 Argon",
+          id: "google/gemini-4-carbon",
+          name: "Gemini 4 Carbon",
           context_length: 1048576,
         },
       ],
@@ -1821,7 +1896,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "zhipu",
     iconColor: "#0F62FE",
     suggestedDefaults: {
-      model: { default: "glm-5.3", provider: "zhipu_glm" },
+      model: { default: "glm-5.4", provider: "zhipu_glm" },
     },
   },
   {
@@ -1841,7 +1916,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "zhipu",
     iconColor: "#0F62FE",
     suggestedDefaults: {
-      model: { default: "glm-5.3", provider: "zhipu_glm_en" },
+      model: { default: "glm-5.4", provider: "zhipu_glm_en" },
     },
   },
   {
@@ -2127,13 +2202,16 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       base_url: "https://token-plan.maas.qianwenaiapi.com/apps/anthropic",
       api_key: "",
       api_mode: "anthropic_messages",
-      models: qwenAiPlatformModels(),
+      models: [
+        { id: "qwen4-max", name: "Qwen4 Max", context_length: 983616 },
+        ...qwenAiPlatformModels(),
+      ],
     },
     category: "cn_official",
     icon: "qianwenai",
     iconColor: "#624AFF",
     suggestedDefaults: {
-      model: { default: "qwen3.8-max", provider: "qianwenai_token_plan" },
+      model: { default: "qwen4-max", provider: "qianwenai_token_plan" },
     },
   },
   // ===== QwenCloud（DashScope 国际站）=====
@@ -2204,6 +2282,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "anthropic_messages",
       models: [
+        { id: "qwen4-max", name: "Qwen4 Max", context_length: 983616 },
         { id: "qwen3.8-max", name: "Qwen3.8 Max", context_length: 983616 },
         { id: "qwen3.8-flash", name: "Qwen3.8 Flash", context_length: 983616 },
         { id: "qwen3.7-max", name: "Qwen3.7 Max", context_length: 1000000 },
@@ -2216,7 +2295,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "qwencloud",
     iconColor: "#6336E7",
     suggestedDefaults: {
-      model: { default: "qwen3.8-max", provider: "qwencloud_token_plan" },
+      model: { default: "qwen4-max", provider: "qwencloud_token_plan" },
     },
   },
   {
@@ -2229,16 +2308,17 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "chat_completions",
       models: [
+        // 第一项是启用后写进 Hermes 的默认模型
+        {
+          id: "step-5",
+          name: "Step 5",
+          context_length: 1000000,
+        },
         { id: "step-3.5-flash", name: "Step 3.5 Flash" },
         {
           id: "step-3.7-flash",
           name: "Step 3.7 Flash",
           context_length: 256000,
-        },
-        {
-          id: "step-5-preview",
-          name: "Step 5 Preview",
-          context_length: 1000000,
         },
       ],
     },
@@ -2246,7 +2326,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "stepfun",
     iconColor: "#005AFF",
     suggestedDefaults: {
-      model: { default: "step-3.5-flash", provider: "stepfun" },
+      model: { default: "step-5", provider: "stepfun" },
     },
   },
   {
@@ -2283,8 +2363,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     family: "streamlake",
     regionKey: "cn",
     websiteUrl: "https://www.streamlake.com",
-    apiKeyUrl:
-      "https://console.streamlake.com/console/wanqing/api-key?channel=ccswitch",
+    apiKeyUrl: "https://console.streamlake.com",
     settingsConfig: {
       name: "streamlake",
       base_url:
@@ -2304,7 +2383,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     family: "streamlake",
     regionKey: "intl",
     websiteUrl: "https://console.streamlake.ai",
-    apiKeyUrl: "https://console.streamlake.ai/console/api-key?channel=ccswitch",
+    apiKeyUrl: "https://console.streamlake.ai",
     settingsConfig: {
       name: "streamlake_en",
       base_url:
@@ -2328,43 +2407,69 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       base_url: "https://api.longcat.chat/openai/v1",
       api_key: "",
       api_mode: "chat_completions",
-      models: [{ id: "LongCat-2.0", name: "LongCat 2.0" }],
+      models: [{ id: "LongCat-2.5", name: "LongCat 2.5" }],
     },
     category: "cn_official",
     icon: "longcat",
     iconColor: "#29E154",
     suggestedDefaults: {
-      model: { default: "LongCat-2.0", provider: "longcat" },
+      model: { default: "LongCat-2.5", provider: "longcat" },
+    },
+  },
+  {
+    name: "XingChenAGI",
+    websiteUrl: "https://www.teleai.com.cn",
+    apiKeyUrl:
+      "https://console.teleai.com.cn/model-service-web/system-management/api-key",
+    settingsConfig: {
+      name: "xingchenagi",
+      base_url: "https://api-maas.teleai.com.cn/v1",
+      api_key: "",
+      api_mode: "chat_completions",
+      models: [
+        {
+          id: "Xing4.1-Preview",
+          name: "Xing4.1-Preview",
+          context_length: 1024000,
+        },
+      ],
+    },
+    category: "cn_official",
+    icon: "xingchenagi",
+    suggestedDefaults: {
+      model: { default: "Xing4.1-Preview", provider: "xingchenagi" },
     },
   },
   {
     name: "MiniMax",
     family: "minimax",
+    planKey: "tokenPlan",
     regionKey: "cn",
     websiteUrl: "https://platform.minimax.cn",
     apiKeyUrl: "https://platform.minimax.cn/subscribe/token-plan",
-    // `minimax` / `minimax-cn` are Hermes built-ins that shadow custom_providers
+    // minimax / minimax-cn are Hermes built-ins that shadow custom_providers
     providerKey: "cc-switch-minimax",
     settingsConfig: {
       name: "cc-switch-minimax",
       base_url: "https://api.minimax.cn/v1",
       api_key: "",
       api_mode: "chat_completions",
-      models: miniMaxModels(),
-      // M3.1 can't disable thinking; Hermes' title request sends reasoning_effort:none
-      title_generation_model: "MiniMax-M3",
+      models: miniMaxPlanModels(),
+      // Title generation uses the small model; DeepSeek-Flash accepts reasoning_effort none
+      title_generation_model: "DeepSeek-Flash",
     },
     category: "cn_official",
     theme: { backgroundColor: "#f64551", textColor: "#FFFFFF" },
     icon: "minimax",
     iconColor: "#FF6B6B",
     suggestedDefaults: {
-      model: { default: "MiniMax-M3.1-Flash", provider: "cc-switch-minimax" },
+      model: { default: "MiniMax-M4", provider: "cc-switch-minimax" },
     },
   },
   {
     name: "MiniMax en",
     family: "minimax",
+    planKey: "tokenPlan",
     regionKey: "intl",
     websiteUrl: "https://platform.minimax.io",
     apiKeyUrl: "https://platform.minimax.io/subscribe/coding-plan",
@@ -2374,9 +2479,9 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       base_url: "https://api.minimax.io/v1",
       api_key: "",
       api_mode: "chat_completions",
-      models: miniMaxModels(),
-      // M3.1 can't disable thinking; Hermes' title request sends reasoning_effort:none
-      title_generation_model: "MiniMax-M3",
+      models: miniMaxPlanModels(),
+      // Title generation uses the small model; DeepSeek-Flash accepts reasoning_effort none
+      title_generation_model: "DeepSeek-Flash",
     },
     category: "cn_official",
     theme: { backgroundColor: "#f64551", textColor: "#FFFFFF" },
@@ -2384,8 +2489,61 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     iconColor: "#FF6B6B",
     suggestedDefaults: {
       model: {
-        default: "MiniMax-M3.1-Flash",
+        default: "MiniMax-M4",
         provider: "cc-switch-minimax-en",
+      },
+    },
+  },
+  {
+    name: "MiniMax Pay-as-you-go",
+    family: "minimax",
+    planKey: "payg",
+    regionKey: "cn",
+    websiteUrl: "https://platform.minimax.cn",
+    apiKeyUrl:
+      "https://platform.minimax.cn/user-center/basic-information/interface-key",
+    providerKey: "cc-switch-minimax-payg",
+    settingsConfig: {
+      name: "cc-switch-minimax-payg",
+      base_url: "https://api.minimax.cn/v1",
+      api_key: "",
+      api_mode: "chat_completions",
+      models: miniMaxPaygModels(),
+      title_generation_model: "MiniMax-M3.1-Flash",
+    },
+    category: "cn_official",
+    theme: { backgroundColor: "#f64551", textColor: "#FFFFFF" },
+    icon: "minimax",
+    iconColor: "#FF6B6B",
+    suggestedDefaults: {
+      model: { default: "MiniMax-M4", provider: "cc-switch-minimax-payg" },
+    },
+  },
+  {
+    name: "MiniMax Pay-as-you-go en",
+    family: "minimax",
+    planKey: "payg",
+    regionKey: "intl",
+    websiteUrl: "https://platform.minimax.io",
+    apiKeyUrl:
+      "https://platform.minimax.io/user-center/basic-information/interface-key",
+    providerKey: "cc-switch-minimax-en-payg",
+    settingsConfig: {
+      name: "cc-switch-minimax-en-payg",
+      base_url: "https://api.minimax.io/v1",
+      api_key: "",
+      api_mode: "chat_completions",
+      models: miniMaxPaygModels(),
+      title_generation_model: "MiniMax-M3.1-Flash",
+    },
+    category: "cn_official",
+    theme: { backgroundColor: "#f64551", textColor: "#FFFFFF" },
+    icon: "minimax",
+    iconColor: "#FF6B6B",
+    suggestedDefaults: {
+      model: {
+        default: "MiniMax-M4",
+        provider: "cc-switch-minimax-en-payg",
       },
     },
   },
@@ -2421,7 +2579,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "aihubmix",
     iconColor: "#006FFB",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "aihubmix" },
+      model: { default: "gpt-6.2-sol", provider: "aihubmix" },
     },
   },
   {
@@ -2485,14 +2643,14 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_key: "",
       api_mode: "chat_completions",
       models: [
-        { id: "openai/gpt-6.1-sol", name: "GPT-6.1 Sol" },
+        { id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol" },
         { id: "openai/gpt-6-luna", name: "GPT-6 Luna" },
       ],
     },
     category: "aggregator",
     suggestedDefaults: {
       model: {
-        default: "openai/gpt-6.1-sol",
+        default: "openai/gpt-6.2-sol",
         provider: "therouter",
       },
     },
@@ -2845,9 +3003,10 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
   },
   {
     name: "Vercel AI Gateway",
+    family: "vercel",
+    planKey: "payg",
     websiteUrl: "https://vercel.com/ai-gateway",
-    apiKeyUrl:
-      "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys",
+    apiKeyUrl: "https://vercel.com",
     settingsConfig: {
       // 与 Vercel CLI 写的自定义供应商同名（vercel.com/docs/ai-gateway/
       // coding-agents/hermes，2026-10-14 核对）；Hermes 内置的 ai-gateway 默认
@@ -2884,8 +3043,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
           context_length: 1050000,
         },
         {
-          id: "openai/gpt-6.1-sol",
-          name: "GPT-6.1 Sol",
+          id: "openai/gpt-6.2-sol",
+          name: "GPT-6.2 Sol",
           context_length: 1050000,
         },
         {
@@ -2899,8 +3058,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
           context_length: 1000000,
         },
         {
-          id: "google/gemini-4-argon",
-          name: "Gemini 4 Argon",
+          id: "google/gemini-4-carbon",
+          name: "Gemini 4 Carbon",
           context_length: 1000000,
         },
       ],
@@ -2912,6 +3071,44 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
         default: "anthropic/claude-sonnet-5.5",
         provider: "vercel-ai-gateway",
       },
+    },
+  },
+  {
+    name: "Vercel Token Pass",
+    family: "vercel",
+    planKey: "tokenPass",
+    websiteUrl: "https://vercel.com/docs/ai-gateway/token-pass",
+    apiKeyUrl: "https://vercel.com",
+    settingsConfig: {
+      // 与按量付费版同一个端点和 Key。只列 Token Pass 包含的型号，其余型号会扣充值余额；
+      // 窗口取 GET https://ai-gateway.vercel.sh/v1/models。未经 Key 实测（2026-12-19）
+      name: "vercel-token-pass",
+      base_url: "https://ai-gateway.vercel.sh/coding-agent/v1",
+      api_key: "",
+      api_mode: "chat_completions",
+      models: [
+        { id: "zai/glm-5.3", name: "GLM-5.3", context_length: 1000000 },
+        {
+          id: "zai/glm-5.3-flash",
+          name: "GLM-5.3 Flash",
+          context_length: 1000000,
+        },
+        {
+          id: "moonshotai/kimi-k3.1-pro",
+          name: "Kimi K3.1 Pro",
+          context_length: 1000000,
+        },
+        {
+          id: "deepseek/deepseek-v4.1-flash",
+          name: "DeepSeek V4.1 Flash",
+          context_length: 1048576,
+        },
+      ],
+    },
+    category: "aggregator",
+    icon: "vercel",
+    suggestedDefaults: {
+      model: { default: "zai/glm-5.3", provider: "vercel-token-pass" },
     },
   },
   {
@@ -3130,8 +3327,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
   {
     name: "Hugging Face",
     websiteUrl: "https://huggingface.co/inference/models",
-    apiKeyUrl:
-      "https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained",
+    apiKeyUrl: "https://huggingface.co",
     settingsConfig: {
       // Hermes 内置 provider huggingface（别名 hf，hermes-agent.nousresearch.com/
       // docs/integrations/providers，2026-10-14 核对），与 custom_providers 同名
@@ -3284,8 +3480,14 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       api_mode: "chat_completions",
       models: [
         {
-          id: "openai/gpt-6.1-sol",
-          name: "GPT-6.1 Sol",
+          id: "openai/gpt-6.2-sol",
+          name: "GPT-6.2 Sol",
+          context_length: 1050000,
+        },
+        {
+          // 2026-12-11。API 窗口 1,050,000，与 Sol / Luna 相同。
+          id: "openai/gpt-6.3-astra",
+          name: "GPT-6.3 Astra",
           context_length: 1050000,
         },
         {
@@ -3303,7 +3505,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     category: "cloud_provider",
     icon: "cloudflare",
     suggestedDefaults: {
-      model: { default: "openai/gpt-6.1-sol", provider: "cloudflare" },
+      model: { default: "openai/gpt-6.2-sol", provider: "cloudflare" },
     },
   },
   {
@@ -3328,7 +3530,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     family: "xiaomi-mimo",
     planKey: "payg",
     websiteUrl: "https://platform.xiaomimimo.com",
-    apiKeyUrl: "https://platform.xiaomimimo.com/#/console/api-keys",
+    apiKeyUrl: "https://platform.xiaomimimo.com",
     settingsConfig: {
       name: "xiaomi_mimo",
       base_url: "https://api.xiaomimimo.com/v1",
@@ -3359,8 +3561,8 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     name: "Xiaomi MiMo Token Plan (China)",
     family: "xiaomi-mimo",
     planKey: "tokenPlan",
-    websiteUrl: "https://platform.xiaomimimo.com/#/token-plan",
-    apiKeyUrl: "https://platform.xiaomimimo.com/#/console/plan-manage",
+    websiteUrl: "https://platform.xiaomimimo.com",
+    apiKeyUrl: "https://platform.xiaomimimo.com",
     settingsConfig: {
       name: "xiaomi_mimo_token_plan",
       base_url: "https://token-plan-cn.xiaomimimo.com/v1",
@@ -3424,7 +3626,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
   {
     name: "AICodeWith",
     websiteUrl: "https://aicodewith.ai",
-    apiKeyUrl: "https://aicodewith.ai/login?tab=register",
+    apiKeyUrl: "https://aicodewith.ai",
     settingsConfig: {
       name: "aicodewith",
       base_url: "https://api.aicodewith.ai/v1",
@@ -3436,7 +3638,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     icon: "aicodewith",
     iconColor: "#3A3B40",
     suggestedDefaults: {
-      model: { default: "gpt-6.1-sol", provider: "aicodewith" },
+      model: { default: "gpt-6.2-sol", provider: "aicodewith" },
     },
   },
   {
@@ -3565,7 +3767,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
   {
     name: "AIComing",
     websiteUrl: "https://aicoming.top",
-    apiKeyUrl: "https://aicoming.top/console#keys",
+    apiKeyUrl: "https://aicoming.top",
     settingsConfig: {
       name: "aicoming",
       base_url: "https://api.aicoming.top",
@@ -3578,5 +3780,59 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
       model: { default: "claude-opus-5-5", provider: "aicoming" },
     },
     icon: "aicoming",
+  },
+  {
+    name: "OpenKodo",
+    websiteUrl: "https://openkodo.ai",
+    apiKeyUrl: "https://openkodo.ai/dashboard/keys",
+    // 文档 openkodo.ai/docs/api：Chat Completions 走 /v1。只列 Lite 起每档套餐都含的
+    // 型号，窗口与最大输出取 api.openkodo.ai/api/public/models（2026-12-16），接口已用 Lite 真 Key 测过，客户端本身未测
+    settingsConfig: {
+      name: "openkodo",
+      base_url: "https://api.openkodo.ai/v1",
+      api_key: "",
+      api_mode: "chat_completions",
+      models: [
+        {
+          id: "deepseek-v4.1-flash-1214",
+          name: "DeepSeek V4.1 Flash",
+          context_length: 1000000,
+        },
+        { id: "glm-5.3", name: "GLM-5.3", context_length: 1000000 },
+        { id: "glm-5.3-flash", name: "GLM-5.3 Flash", context_length: 1000000 },
+      ],
+    },
+    category: "third_party",
+    icon: "openkodo",
+    suggestedDefaults: {
+      model: { default: "deepseek-v4.1-flash-1214", provider: "openkodo" },
+    },
+  },
+  {
+    name: "OpenDesign",
+    websiteUrl: "https://open-design.ai",
+    apiKeyUrl: "https://open-design.ai/cloud/api-keys",
+    // 型号页 router.open-design.ai/models/<型号>：Chat Completions 走 /v1。只列最低档 Go 就含的
+    // 型号，窗口与最大输出取自型号页（2026-12-18），未经 Key 实测
+    settingsConfig: {
+      name: "opendesign",
+      base_url: "https://amr-link.open-design.ai/v1",
+      api_key: "",
+      api_mode: "chat_completions",
+      models: [
+        {
+          id: "deepseek-v4.1-flash",
+          name: "DeepSeek V4.1 Flash",
+          context_length: 1000000,
+        },
+        { id: "glm-5.3-flash", name: "GLM-5.3 Flash", context_length: 1000000 },
+        { id: "minimax-m4", name: "MiniMax M4", context_length: 1000000 },
+      ],
+    },
+    category: "third_party",
+    icon: "opendesign",
+    suggestedDefaults: {
+      model: { default: "deepseek-v4.1-flash", provider: "opendesign" },
+    },
   },
 ];

@@ -3,13 +3,15 @@ import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import type { AppId } from "@/lib/api";
+import { appHas } from "@/config/appSpecs";
+import { showDesktopRestartableToast } from "@/utils/desktopRestartToast";
 import { providersApi } from "@/lib/api/providers";
 import { proxyApi } from "@/lib/api/proxy";
 import { proxyKeys } from "@/lib/query/proxy";
+import { invalidateClaudeOfficialLoginCaches } from "@/lib/query/subscription";
 import type { AppMode } from "@/types/proxy";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 
-import { needsClientRestart } from "@/utils/routeSwitchNotification";
 import { useClientRestartNotice } from "@/contexts/ClientRestartContext";
 
 /** 进入 / 离开路由和聚合模式。两个方向都先在确认框里确认，出错由确认框就地显示。 */
@@ -19,7 +21,7 @@ export function useModeActions(app: AppId) {
   const showRestart = useClientRestartNotice();
   const [pending, setPending] = useState(false);
   const appName = APP_DISPLAY_NAME[app];
-  const restartHint = needsClientRestart(app)
+  const restartHint = appHas(app, "restartToApply")
     ? t("mode.toast.restartHint", { app: appName })
     : "";
 
@@ -47,29 +49,48 @@ export function useModeActions(app: AppId) {
           mode === "stack",
           route,
         );
-        showRestart({ app });
+        const prompted = showRestart({ app });
         await refresh();
-        toast.success(
+        const needsDesktopRestart =
+          appHas(app, "desktopApp") && appHas(app, "restartToApply");
+        const message =
           mode === "route"
-            ? t("mode.toast.enteredRoute", {
+            ? // Desktop 的模型列表也换成了路由那家的，要重启才看得到；Antigravity 的网关
+              // 设置 CLI 和桌面版都只在启动时读
+              t("mode.toast.enteredRoute", {
                 app: appName,
                 provider: routeName ?? "",
-              }) + restartHint
+              }) + (prompted || needsDesktopRestart ? "" : restartHint)
             : t(
                 app === "codex"
                   ? "mode.toast.enteredStack"
-                  : app === "claude-desktop"
+                  : // Antigravity 也只在启动时读模型列表
+                    app === "claude-desktop" || app === "agy"
                     ? "mode.toast.enteredStackDesktop"
                     : "mode.toast.enteredStackLive",
                 { app: appName },
-              ),
-          { closeButton: true },
-        );
+              );
+        if (needsDesktopRestart && !prompted) {
+          showDesktopRestartableToast({
+            app,
+            message,
+            // A CLI-only installation still needs the restart hint if the
+            // desktop status probe fails or reports no desktop installation.
+            initialMessage: mode === "route" ? message + restartHint : message,
+            appendRestartHint: mode === "route",
+            t,
+            options: { closeButton: true },
+            queryClient,
+            requireRunning: false,
+          });
+        } else {
+          toast.success(message, { closeButton: true });
+        }
       } finally {
         setPending(false);
       }
     },
-    [app, appName, refresh, restartHint, showRestart, t],
+    [app, appName, queryClient, showRestart, refresh, restartHint, t],
   );
 
   /**
@@ -92,25 +113,44 @@ export function useModeActions(app: AppId) {
         if (useProviderId && useProviderId !== directProviderId) {
           await providersApi.switch(useProviderId, app);
         }
-        showRestart({ app });
+        const prompted = showRestart({ app });
         await refresh();
-        toast.success(
-          [
-            t("mode.toast.exited", { app: appName, provider: providerName }),
-            restartHint,
-          ]
-            .filter(Boolean)
-            .join(""),
-          { closeButton: true },
-        );
+        if (app === "claude") {
+          await invalidateClaudeOfficialLoginCaches(queryClient);
+        }
+        const exitMessage = [
+          t("mode.toast.exited", { app: appName, provider: providerName }),
+          prompted ? "" : restartHint,
+        ]
+          .filter(Boolean)
+          .join("");
+        if (
+          !prompted &&
+          appHas(app, "desktopApp") &&
+          appHas(app, "restartToApply")
+        ) {
+          showDesktopRestartableToast({
+            app,
+            message: exitMessage,
+            t,
+            options: { closeButton: true },
+            queryClient,
+            requireRunning: false,
+          });
+        } else {
+          toast.success(exitMessage, { closeButton: true });
+        }
       } catch (error) {
         await refresh();
+        if (app === "claude") {
+          await invalidateClaudeOfficialLoginCaches(queryClient);
+        }
         throw error;
       } finally {
         setPending(false);
       }
     },
-    [app, appName, refresh, restartHint, showRestart, t],
+    [app, appName, queryClient, showRestart, refresh, restartHint, t],
   );
 
   return { enter, exitToDirect, pending, restartHint };

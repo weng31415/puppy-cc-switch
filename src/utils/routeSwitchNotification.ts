@@ -1,20 +1,45 @@
 import type { TFunction } from "i18next";
+import { appHas } from "@/config/appSpecs";
 import type { AppId } from "@/lib/api/types";
-import type { RouteSwitchResult } from "@/types/proxy";
+import type { ProviderSwitchEvent } from "@/lib/api/providers";
+import type { AppModeView, RouteSwitchResult } from "@/types/proxy";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 
 export function needsClientRestart(app: AppId): boolean {
-  return ["codex", "gemini", "grokbuild", "claude-desktop"].includes(app);
+  return appHas(app, "restartToApply");
 }
 
-export function routeChangeNeedsRestart(
+export function routeSwitchNeedsRestart(
   result: RouteSwitchResult,
   app: AppId,
 ): boolean {
+  if (result.kind === "remembered") {
+    return false;
+  }
+  if (result.clientConfigChanged && appHas(app, "restartToApply")) {
+    return true;
+  }
+  return result.kind === "route" && app === "agy";
+}
+
+/** A second switch (or a detach) may finish before the tray event reaches the window. */
+export function switchEventNeedsRestart(
+  event: ProviderSwitchEvent,
+  mode: AppModeView,
+  directRestartHint: boolean,
+): boolean {
+  if (!event.route) {
+    return (
+      mode.mode === "direct" &&
+      mode.directProviderId === event.providerId &&
+      (directRestartHint || needsClientRestart(event.appType))
+    );
+  }
   return (
-    result.kind !== "remembered" &&
-    result.clientConfigChanged &&
-    needsClientRestart(app)
+    mode.attached &&
+    mode.mode === event.route.kind &&
+    mode.routeProviderId === event.providerId &&
+    routeSwitchNeedsRestart(event.route, event.appType)
   );
 }
 
@@ -53,10 +78,19 @@ export function routeSwitchNotification(
       });
       break;
   }
-  if (routeChangeNeedsRestart(result, app)) {
+  if (
+    result.kind !== "remembered" &&
+    result.clientConfigChanged &&
+    appHas(app, "restartToApply")
+  ) {
     message += t("mode.toast.clientConfigChanged", {
       app: APP_DISPLAY_NAME[app],
       defaultValue: "客户端配置也已更新；重启 {{app}} 以加载更新后的配置。",
+    });
+  } else if (result.kind === "route" && app === "agy") {
+    // genai 的模型表由路由现场给出，CLI 每次启动都会重取；桌面版只在启动时取一次
+    message += t("mode.toast.agyDesktopModelList", {
+      defaultValue: "Antigravity 桌面版要重启才能看到新的模型列表。",
     });
   }
   return message;

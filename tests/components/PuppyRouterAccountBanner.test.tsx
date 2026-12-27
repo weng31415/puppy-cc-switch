@@ -198,6 +198,43 @@ describe("PuppyRouter account interaction", () => {
     },
   );
 
+  it.each([true, false])(
+    "uses the actual route write to decide whether to prompt for a restart (%s)",
+    async (changed) => {
+      signInForDiagnostics().mockResolvedValue({ keys: [key], total: 1 });
+      vi.spyOn(puppyrouterAccountApi, "diagnoseConfig").mockResolvedValue({
+        scope: "proxy",
+        issues: [],
+      });
+      vi.spyOn(puppyrouterAccountApi, "applyApiKey").mockResolvedValue({
+        synced: true,
+        tokenId: key.id,
+        name: key.name,
+        maskedKey: key.maskedKey,
+        clientConfigChanged: changed,
+      });
+      const success = vi.spyOn(toast, "success");
+      renderWithQueryClient(
+        <ClientRestartProvider>
+          <PuppyRouterAccountBanner activeApp="codex" />
+        </ClientRestartProvider>,
+      );
+      await click("puppyrouterAccount.applyToApp");
+      await waitFor(() =>
+        expect(success).toHaveBeenCalledWith("puppyrouterAccount.syncSuccess", {
+          description: changed
+            ? "mode.toast.restartHint"
+            : "puppyrouterAccount.keyUsage.proxy",
+        }),
+      );
+      if (changed) await screen.findByText("providerRestartNotice.restarted");
+      else
+        expect(
+          screen.queryByText("providerRestartNotice.restarted"),
+        ).toBeNull();
+    },
+  );
+
   function signInForDiagnostics() {
     vi.spyOn(puppyrouterAccountApi, "getStatus").mockResolvedValue(signedIn);
     vi.spyOn(puppyrouterAccountApi, "listGroups").mockResolvedValue([]);
@@ -286,7 +323,7 @@ describe("PuppyRouter account interaction", () => {
     expect(changeProvider).not.toHaveBeenCalled();
   });
 
-  it.each(["direct", "native", "launch", "proxy"] as const)(
+  it.each(["direct", "native", "proxy"] as const)(
     "reports only what was checked for %s",
     async (scope) => {
       signInForDiagnostics();
@@ -523,6 +560,7 @@ describe("PuppyRouter account interaction", () => {
       .spyOn(puppyrouterAccountApi, "diagnoseConfig")
       .mockResolvedValue({
         scope: "staged",
+        selection: "official-selection",
         issues: ["SavedKeyMissing", "ProviderNotCurrent"],
       });
     const apply = vi
@@ -564,7 +602,12 @@ describe("PuppyRouter account interaction", () => {
     });
     await waitFor(() => expect(enable).toBeEnabled());
     expect(apply).toHaveBeenCalledTimes(1);
-    expect(apply).toHaveBeenCalledWith(key.id, "codex", "staged");
+    expect(apply).toHaveBeenCalledWith(
+      key.id,
+      "codex",
+      "staged",
+      "official-selection",
+    );
     expect(change).not.toHaveBeenCalled();
     fireEvent.click(enable);
     expect(
@@ -771,4 +814,142 @@ describe("PuppyRouter account interaction", () => {
       ).toBeNull();
     },
   );
+
+  it.each(["OfficialConfigMismatch", "OfficialAccountMismatch"] as const)(
+    "restores the selected official card for %s only after an explicit click",
+    async (issue) => {
+      signInForDiagnostics();
+      const read = vi
+        .spyOn(puppyrouterAccountApi, "diagnoseConfig")
+        .mockResolvedValue({
+          scope: "staged",
+          effective:
+            issue === "OfficialAccountMismatch" ? "official" : "apiKey",
+          selection: "card-a",
+          issues: [issue, "ProviderNotCurrent"],
+        });
+      const restore = vi
+        .spyOn(puppyrouterAccountApi, "restoreOfficial")
+        .mockResolvedValue(true);
+      const enable = vi.spyOn(providersApi, "switch");
+      const write = vi.spyOn(puppyrouterAccountApi, "reapplyConfig");
+      const apply = vi.spyOn(puppyrouterAccountApi, "applyApiKey");
+      vi.spyOn(providersApi, "updateTrayMenu").mockResolvedValue(true);
+      renderWithQueryClient(
+        <ClientRestartProvider>
+          <PuppyRouterAccountBanner activeApp="codex" />
+        </ClientRestartProvider>,
+      );
+      await click("puppyrouterAccount.diagnose");
+      expect(
+        await screen.findByText("puppyrouterAccount.diagnose" + issue),
+      ).toBeVisible();
+      expect(
+        screen.queryByText("puppyrouterAccount.diagnoseEnable"),
+      ).toBeNull();
+      expect(restore).not.toHaveBeenCalled();
+      await click("puppyrouterAccount.diagnoseRestoreOfficial");
+      await screen.findByText("providerRestartNotice.restarted");
+      expect(restore).toHaveBeenCalledWith("codex", "card-a");
+      expect(enable).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      expect(apply).not.toHaveBeenCalled();
+      read.mockResolvedValue({
+        scope: "staged",
+        selection: "card-a",
+        effective: "managed",
+        issues: ["ProviderNotCurrent"],
+      });
+      await click("providerRestartNotice.restarted");
+      expect(
+        await screen.findByText("puppyrouterAccount.effective.managed"),
+      ).toBeVisible();
+      expect(
+        screen.queryByText("puppyrouterAccount.diagnoseRestoreOfficial"),
+      ).toBeNull();
+    },
+  );
+  it("rejects stale repairs after changing accounts with the same authentication type", async () => {
+    signInForDiagnostics();
+    const drift: PuppyRouterConfigReport = {
+      scope: "staged",
+      effective: "official",
+      selection: "old-card",
+      issues: ["OfficialAccountMismatch", "ProviderNotCurrent"],
+    };
+    const read = vi
+      .spyOn(puppyrouterAccountApi, "diagnoseConfig")
+      .mockResolvedValue(drift);
+    const restore = vi.spyOn(puppyrouterAccountApi, "restoreOfficial");
+    renderWithQueryClient(<PuppyRouterAccountBanner activeApp="codex" />);
+    await click("puppyrouterAccount.diagnose");
+    await screen.findByText(
+      "puppyrouterAccount.diagnoseOfficialAccountMismatch",
+    );
+    const previous = read.mock.calls.length;
+    read.mockResolvedValue({ ...drift, selection: "new-card" });
+    await click("puppyrouterAccount.diagnoseRestoreOfficial");
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(previous + 1));
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("repairs only the selected local route and rechecks it after acknowledgment", async () => {
+    signInForDiagnostics();
+    const read = vi
+      .spyOn(puppyrouterAccountApi, "diagnoseConfig")
+      .mockResolvedValue({
+        scope: "proxy",
+        selection: "local-route",
+        effective: "apiKey",
+        issues: ["ProxyConfigMismatch"],
+      });
+    const restore = vi
+      .spyOn(puppyrouterAccountApi, "restoreRoute")
+      .mockResolvedValue(true);
+    const direct = vi.spyOn(puppyrouterAccountApi, "reapplyConfig");
+    const apply = vi.spyOn(puppyrouterAccountApi, "applyApiKey");
+    const select = vi.spyOn(providersApi, "switch");
+    vi.spyOn(providersApi, "updateTrayMenu").mockResolvedValue(true);
+    renderWithQueryClient(
+      <ClientRestartProvider>
+        <PuppyRouterAccountBanner activeApp="codex" />
+      </ClientRestartProvider>,
+    );
+    await click("puppyrouterAccount.diagnose");
+    await click("puppyrouterAccount.diagnoseRestoreRoute");
+    await screen.findByText("providerRestartNotice.restarted");
+    expect(restore).toHaveBeenCalledWith("codex", "local-route");
+    expect(select).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect(direct).not.toHaveBeenCalled();
+    read.mockResolvedValue({
+      scope: "proxy",
+      selection: "local-route",
+      effective: "proxy",
+      issues: [],
+    });
+    await click("providerRestartNotice.restarted");
+    expect(
+      await screen.findByText("puppyrouterAccount.effective.proxy"),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("puppyrouterAccount.diagnoseRewriteSelected"),
+    ).toBeNull();
+  });
+  it("does not reattach a stopped or detached proxy", async () => {
+    signInForDiagnostics();
+    vi.spyOn(puppyrouterAccountApi, "diagnoseConfig").mockResolvedValue({
+      scope: "proxy",
+      issues: ["ProxyDetached"],
+    });
+    renderWithQueryClient(<PuppyRouterAccountBanner activeApp="codex" />);
+    await click("puppyrouterAccount.diagnose");
+    await screen.findByText("puppyrouterAccount.diagnoseProxyDetached");
+    expect(
+      screen.queryByText("puppyrouterAccount.diagnoseRestoreRoute"),
+    ).toBeNull();
+    expect(
+      screen.queryByText("puppyrouterAccount.diagnoseRewriteSelected"),
+    ).toBeNull();
+  });
 });

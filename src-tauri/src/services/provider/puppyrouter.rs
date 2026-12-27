@@ -8,6 +8,39 @@ use serde_json::json;
 
 pub(crate) mod diagnostics;
 
+/// The cloud request can outlive a card edit, account switch or route change.
+/// Validation runs inside the same critical section as the normal update.
+pub(crate) struct CloudSelection<'a> {
+    pub original: &'a Provider,
+    pub diagnostic: Option<(diagnostics::Scope, Option<&'a str>)>,
+}
+
+impl CloudSelection<'_> {
+    pub(super) fn validate_locked(
+        &self,
+        state: &AppState,
+        app: &AppType,
+        next: &Provider,
+    ) -> Result<(), AppError> {
+        let changed = || AppError::InvalidInput("配置或选中的密钥已更改，请重新诊断。".into());
+        let current = state
+            .db
+            .get_provider_by_id(&next.id, app)?
+            .ok_or_else(changed)?;
+        if !owns(app, &current) || !ProviderService::provider_row_unchanged(&current, self.original)
+        {
+            return Err(changed());
+        }
+        if let Some((scope, selection)) = self.diagnostic {
+            let report = futures::executor::block_on(diagnostics::inspect(state, app));
+            if !report.allows_cloud_repair(scope) || report.selection.as_deref() != selection {
+                return Err(changed());
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(crate) const BASE_URL: &str = "https://puppyrouter.com";
 
 pub(crate) fn official_endpoint(base: &str) -> bool {
@@ -48,7 +81,11 @@ pub(crate) fn provider_id(app: &AppType) -> &'static str {
         AppType::Gemini => "universal-gemini-puppyrouter",
         AppType::GrokBuild => "universal-grokbuild-puppyrouter",
         AppType::OpenCode => "puppyrouter",
-        AppType::OpenClaw
+        // CodeBuddy forwards the ID as the model, not a separate provider alias.
+        AppType::Codebuddy => "gpt-5.5",
+        AppType::ZCode
+        | AppType::Qoder
+        | AppType::OpenClaw
         | AppType::Hermes
         | AppType::Pi
         | AppType::Mcode
@@ -65,9 +102,13 @@ pub(crate) fn is_puppyrouter(app: &AppType, id: &str) -> bool {
     id == provider_id(app)
 }
 
+fn needs_marker(app: &AppType) -> bool {
+    provider_id(app) == "puppyrouter-cloud" || *app == AppType::Codebuddy
+}
+
 pub(crate) fn owns(app: &AppType, provider: &Provider) -> bool {
     is_puppyrouter(app, &provider.id)
-        && (provider.id != "puppyrouter-cloud"
+        && (!needs_marker(app)
             || provider
                 .meta
                 .as_ref()
@@ -79,7 +120,7 @@ pub(crate) fn locked_row(state: &AppState, app: &AppType, id: &str) -> Result<bo
     if *app == AppType::Codex && bound_codex_card(state, id)?.is_some() {
         return Ok(true);
     }
-    if id != "puppyrouter-cloud" || !is_puppyrouter(app, id) {
+    if !needs_marker(app) || !is_puppyrouter(app, id) {
         return Ok(is_locked(app, id));
     }
     Ok(state
@@ -140,7 +181,7 @@ pub(super) fn prepare_update(
             ));
         }
     }
-    if provider.id == "puppyrouter-cloud" && is_puppyrouter(app, &provider.id) {
+    if needs_marker(app) && is_puppyrouter(app, &provider.id) {
         // The database owns this marker. Editors may omit it and older custom rows may share this ID.
         let saved = state.db.get_provider_by_id(&provider.id, app)?;
         if saved.as_ref().is_some_and(|row| owns(app, row)) {
@@ -321,11 +362,11 @@ pub(crate) fn with_api_key(
             set_path(fragment, &[options, "apiKey"], key_value)?;
             set_path(fragment, &[options, "baseURL"], base)?;
         }
-        AppType::Mcode | AppType::Dsh => {
+        AppType::Mcode | AppType::Dsh | AppType::ZCode => {
             set_path(settings, &["options", "apiKey"], key_value)?;
             set_path(settings, &["options", "baseURL"], base)?;
         }
-        AppType::OpenClaw | AppType::Pi | AppType::Omp => {
+        AppType::OpenClaw | AppType::Pi | AppType::Omp | AppType::Qoder => {
             set_path(settings, &["apiKey"], key_value)?;
             set_path(settings, &["baseUrl"], base)?;
             // A model-level credential or endpoint otherwise overrides this cloud card.
@@ -347,7 +388,7 @@ pub(crate) fn with_api_key(
                 }
             }
         }
-        AppType::WorkBuddy => {
+        AppType::WorkBuddy | AppType::Codebuddy => {
             set_path(settings, &["apiKey"], key_value)?;
             set_path(
                 settings,
@@ -393,7 +434,7 @@ pub(crate) fn default_provider(
 ) -> Result<Provider, AppError> {
     // New application cards wait for an explicit per-app key selection even when the legacy universal card has a key.
     let mut template = universal.clone();
-    if provider_id(app) == "puppyrouter-cloud" {
+    if needs_marker(app) {
         template.api_key.clear();
     }
     let universal = &template;
@@ -460,6 +501,15 @@ pub(crate) fn default_provider(
                 }]
             })
         }
+        AppType::Codebuddy => {
+            provider.settings_config = json!({"name":"PuppyRouter","vendor":"PuppyRouter","url":format!("{base}/chat/completions"),"apiKey":key,"maxInputTokens":window,"maxOutputTokens":16384,"supportsToolCall":true})
+        }
+        AppType::ZCode => {
+            provider.settings_config = json!({"name":"PuppyRouter","kind":"openai-compatible","enabled":true,"source":"custom","options":{"baseURL":base,"apiKey":key},"models":{model:{"limit":{"context":window,"output":16384}}}})
+        }
+        AppType::Qoder => {
+            provider.settings_config = json!({"displayName":"PuppyRouter","type":"openai-compatible","protocol":"openai","authType":"bearer","baseUrl":base,"apiKey":key,"models":[{"model":model,"contextWindow":window,"maxOutputTokens":16384}]})
+        }
         AppType::WorkBuddy => {
             provider.settings_config = json!({"vendor":"PuppyRouter","url":format!("{base}/chat/completions"),"apiKey":key,"models":[{"id":model,"supportsToolCall":true}]})
         }
@@ -503,7 +553,7 @@ impl ProviderService {
             let id = provider_id(&app);
             let mut provider = match state.db.get_provider_by_id(id, &app)? {
                 Some(provider)
-                    if id == "puppyrouter-cloud"
+                    if needs_marker(&app)
                         && provider
                             .meta
                             .as_ref()
@@ -513,11 +563,17 @@ impl ProviderService {
                     continue
                 }
                 Some(provider) => provider,
+                // Never take over a pre-existing native entry before the first import.
+                None if matches!(app, AppType::Codebuddy | AppType::Qoder | AppType::ZCode)
+                    && super::provider_exists_in_live_config(&app, id).unwrap_or(true) =>
+                {
+                    continue
+                }
                 None => default_provider(&app, &universal)?,
             };
             // Older desktop versions stored literal PuppyRouter tokens without the API prefix.
             // Leave native environment references and proxy placeholders in the user's configuration.
-            if id != "puppyrouter-cloud" {
+            if !needs_marker(&app) {
                 let (endpoint, old_key) = match app {
                     AppType::GrokBuild => provider.settings_config["config"]
                         .as_str()

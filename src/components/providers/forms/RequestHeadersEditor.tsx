@@ -172,7 +172,7 @@ export function RequestHeadersEditor({
                     defaultValue: "Value",
                   })}
                   placeholder={t("opencode.headerValuePlaceholder", {
-                    defaultValue: "puppyrouter app",
+                    defaultValue: "PuppyRouter Tool",
                   })}
                   className="min-w-0 flex-1"
                 />

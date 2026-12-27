@@ -43,6 +43,15 @@ function renderPicker(props: {
   );
 }
 
+// Waiting for a role+name across the entire built-in icon grid can starve
+// the asynchronous library query in jsdom. Check the exact tile instead.
+async function libraryButton(name: string) {
+  const button = (await screen.findByText(name)).closest("button")!;
+  expect(button).toHaveRole("button");
+  expect(button).toHaveAccessibleName(name);
+  return button;
+}
+
 /** 上传一个文件，返回让处理完成的函数 */
 function startUpload(fileName = "logo.png"): (icon: string) => Promise<void> {
   let resolve!: (icon: string) => void;
@@ -105,7 +114,7 @@ describe("IconPicker my icons", () => {
     const onValueChange = vi.fn();
     renderPicker({ value: OTHER, onValueChange });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Relay A" }));
+    fireEvent.click(await libraryButton("Relay A"));
     expect(onValueChange).toHaveBeenCalledWith(CUSTOM);
     // 当前图标就在库里，不再单独显示「当前图标」
     expect(
@@ -119,7 +128,7 @@ describe("IconPicker my icons", () => {
       { id: "b", name: "Other", data: OTHER, createdAt: 2 },
     ]);
     renderPicker({ value: "claude" });
-    await screen.findByRole("button", { name: "Relay A" });
+    await libraryButton("Relay A");
 
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "relay" },
@@ -150,15 +159,13 @@ describe("IconPicker my icons", () => {
     setCustomIcons([{ id: "a", name: "Old", data: CUSTOM, createdAt: 1 }]);
     const onValueChange = vi.fn();
     renderPicker({ value: "claude", onValueChange });
-    await screen.findByRole("button", { name: "Old" });
+    await libraryButton("Old");
 
     fireEvent.click(screen.getByLabelText("iconPicker.rename"));
     const name = await screen.findByLabelText("iconPicker.nameLabel");
     fireEvent.change(name, { target: { value: "New" } });
     fireEvent.click(screen.getByText("common.save"));
-    expect(
-      await screen.findByRole("button", { name: "New" }),
-    ).toBeInTheDocument();
+    expect(await libraryButton("New")).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText("iconPicker.delete"));
     fireEvent.click(

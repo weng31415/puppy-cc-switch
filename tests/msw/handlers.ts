@@ -65,8 +65,34 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/get_puppyrouter_account_status`, () =>
     HttpResponse.json({ loggedIn: false, sessionState: "signed_out" }),
   ),
+  http.post("http://tauri.local/get_qoder_auth_status", () =>
+    HttpResponse.json({ installed: true, loggedIn: false }),
+  ),
   http.post(`${TAURI_ENDPOINT}/fetch_models_dev`, () =>
     success(JSON.stringify({})),
+  ),
+  http.post(`${TAURI_ENDPOINT}/fetch_modelinfo_dev`, () =>
+    success({
+      models: JSON.stringify({ object: "list", data: [] }),
+      vendors: JSON.stringify({ object: "list", data: [] }),
+    }),
+  ),
+  http.post(`${TAURI_ENDPOINT}/record_models_dev_sync_result`, () =>
+    success(0),
+  ),
+  http.post(`${TAURI_ENDPOINT}/get_models_dev_sync_config`, () =>
+    success({
+      configPath: "C:/Users/test/.cc-switch/model-pricing.json",
+      config: {
+        source: "models.dev",
+        autoSyncEnabled: true,
+        includeCommonModels: true,
+        selectedModelKeys: [],
+        excludedCommonModelKeys: [],
+        lastSyncAt: null,
+        lastSyncError: null,
+      },
+    }),
   ),
   http.post(`${TAURI_ENDPOINT}/get_migration_result`, () => success(false)),
   http.post(`${TAURI_ENDPOINT}/get_skills_migration_result`, () =>
@@ -154,7 +180,7 @@ export const handlers = [
 
     const newId = provider.id ?? `mock-${Date.now()}`;
     addProvider(app, { ...provider, id: newId });
-    return success(true);
+    return success({ clientConfigChanged: false });
   }),
 
   // 编辑器显示：测试里没有真实的 live 文件，关键字段直接取这一行（等于切到它之后的
@@ -175,13 +201,13 @@ export const handlers = [
       app: AppId;
     }>(request);
     updateProvider(app, provider);
-    return success(true);
+    return success({ clientConfigChanged: false });
   }),
 
   http.post(`${TAURI_ENDPOINT}/delete_provider`, async ({ request }) => {
     const { id, app } = await withJson<{ id: string; app: AppId }>(request);
     deleteProvider(app, id);
-    return success(true);
+    return success({ clientConfigChanged: false });
   }),
 
   http.post(`${TAURI_ENDPOINT}/add_provider_to_live_config`, () =>
@@ -282,6 +308,8 @@ export const handlers = [
 
   // Skills / 用量：新加的只读或重投影命令，测试里默认都成功
   http.post(`${TAURI_ENDPOINT}/resync_skills_to_apps`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/get_missing_skills`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/remove_missing_skills`, () => success([])),
   http.post(`${TAURI_ENDPOINT}/get_cc_switch_skills_dir`, () =>
     success("/home/test/.puppyrouter-app/skills"),
   ),
@@ -308,6 +336,11 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/restart_app`, () => success(true)),
 
   http.post(`${TAURI_ENDPOINT}/get_settings`, () => success(getSettings())),
+  http.post(`${TAURI_ENDPOINT}/get_copilot_vscode_targets`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/sync_copilot_vscode`, () => success(null)),
+  http.post(`${TAURI_ENDPOINT}/get_copilot_vscode_sync_status`, () =>
+    success({ pending: false, error: null }),
+  ),
 
   http.post(`${TAURI_ENDPOINT}/check_env_conflicts`, () => success([])),
 
@@ -429,6 +462,10 @@ export const handlers = [
   ),
 
   http.post(`${TAURI_ENDPOINT}/set_proxy_stack_member`, () => success(null)),
+
+  http.post(`${TAURI_ENDPOINT}/set_proxy_stack_role_bindings`, () =>
+    success(null),
+  ),
 
   http.post(`${TAURI_ENDPOINT}/codex_forces_multi_agent_v2`, () =>
     success(false),
@@ -561,6 +598,7 @@ export const handlers = [
       });
     },
   ),
+  http.post(`${TAURI_ENDPOINT}/open_prompt_folder`, () => success(true)),
   http.post(`${TAURI_ENDPOINT}/get_claude_desktop_status`, () =>
     success({
       supported: true,
@@ -570,6 +608,34 @@ export const handlers = [
       staleRawModels: false,
       missingRouteMappings: false,
       gatewayTokenConfigured: false,
+    }),
+  ),
+  http.post(`${TAURI_ENDPOINT}/get_agy_admin_gateway_path`, () =>
+    success(null),
+  ),
+
+  http.post(`${TAURI_ENDPOINT}/get_agy_desktop_status`, () =>
+    success({
+      supported: true,
+      installed: false,
+      version: null,
+      installPath: null,
+    }),
+  ),
+  http.post(`${TAURI_ENDPOINT}/get_dsh_desktop_status`, () =>
+    success({
+      supported: true,
+      installed: false,
+      version: null,
+      installPath: null,
+    }),
+  ),
+  http.post(`${TAURI_ENDPOINT}/get_opencode_desktop_status`, () =>
+    success({
+      supported: true,
+      installed: false,
+      version: null,
+      installPath: null,
     }),
   ),
   http.post(`${TAURI_ENDPOINT}/get_hermes_memory`, async ({ request }) => {
@@ -648,6 +714,7 @@ export const handlers = [
       signedIn: false,
       expired: false,
       issuer: null,
+      grantFingerprint: null,
       profile: null,
       wallets: [],
       bonusWallets: [],
@@ -658,6 +725,8 @@ export const handlers = [
   ),
   http.post(`${TAURI_ENDPOINT}/workbuddy_account_live_state`, () =>
     success({
+      edition: "cn",
+      installed: true,
       running: false,
       signedIn: false,
       recognized: false,
@@ -672,4 +741,22 @@ export const handlers = [
       error: null,
     }),
   ),
+  http.post(`${TAURI_ENDPOINT}/agy_account_last_quota`, () => success(null)),
+  // 授权中心的 CodeBuddy 分区一打开就读本机登录状态：默认没装 / 没登录
+  http.post(`${TAURI_ENDPOINT}/codebuddy_account_live`, () =>
+    success({
+      state: "none",
+      account_id: null,
+      label: null,
+      domain: null,
+    }),
+  ),
+  http.post(`${TAURI_ENDPOINT}/get_desktop_app_status`, () =>
+    success({
+      supported: false,
+      installed: false,
+      running: false,
+    }),
+  ),
+  http.post(`${TAURI_ENDPOINT}/restart_desktop_app`, () => success(null)),
 ];

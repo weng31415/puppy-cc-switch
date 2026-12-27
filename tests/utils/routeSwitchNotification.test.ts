@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createInstance } from "i18next";
-import { routeSwitchNotification } from "@/utils/routeSwitchNotification";
+import {
+  routeSwitchNotification,
+  switchEventNeedsRestart,
+} from "@/utils/routeSwitchNotification";
 import type { RouteSwitchResult } from "@/types/proxy";
 import type { AppId } from "@/lib/api/types";
 import en from "@/i18n/locales/en.json";
@@ -123,4 +126,61 @@ describe("route switch notifications", () => {
       }
     },
   );
+});
+
+describe("tray restart confirmation", () => {
+  const mode = {
+    mode: "route",
+    attached: true,
+    directProviderId: "api",
+    routeProviderId: "api",
+  } as const;
+  const event = {
+    appType: "codex",
+    providerId: "api",
+    route: { kind: "route", clientConfigChanged: true },
+  } as const;
+  it("requires an attached, still-current target, even if the direct provider has the same id", () => {
+    expect(switchEventNeedsRestart(event, mode, false)).toBe(true);
+    expect(
+      switchEventNeedsRestart(event, { ...mode, mode: "direct" }, true),
+    ).toBe(false);
+    expect(
+      switchEventNeedsRestart(
+        event,
+        { ...mode, routeProviderId: "other" },
+        true,
+      ),
+    ).toBe(false);
+    expect(
+      switchEventNeedsRestart(event, { ...mode, attached: false }, true),
+    ).toBe(false);
+    expect(switchEventNeedsRestart({ ...event, route: null }, mode, true)).toBe(
+      false,
+    );
+    expect(
+      switchEventNeedsRestart(
+        { ...event, route: null },
+        { ...mode, mode: "direct" },
+        false,
+      ),
+    ).toBe(true);
+  });
+  it("keeps hot switches quiet except for the Antigravity desktop model list", () => {
+    const hot = {
+      ...event,
+      route: { kind: "route", clientConfigChanged: false },
+    } as const;
+    expect(switchEventNeedsRestart(hot, mode, true)).toBe(false);
+    expect(
+      switchEventNeedsRestart({ ...hot, appType: "agy" }, mode, false),
+    ).toBe(true);
+    expect(
+      switchEventNeedsRestart(
+        { ...hot, appType: "agy", route: { ...hot.route, kind: "remembered" } },
+        mode,
+        true,
+      ),
+    ).toBe(false);
+  });
 });

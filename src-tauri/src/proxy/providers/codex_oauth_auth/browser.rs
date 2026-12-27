@@ -111,7 +111,7 @@ async fn callback(
                     (header::CACHE_CONTROL, "no-store"),
                     (header::REFERRER_POLICY, "no-referrer"),
                 ],
-                "Invalid login callback. Return to puppyrouter app and try again.",
+                "Invalid login callback. Return to PuppyRouter Tool and try again.",
             )
         }
     };
@@ -135,9 +135,9 @@ async fn callback(
             (header::REFERRER_POLICY, "no-referrer"),
         ],
         if success {
-            "Authorization received. Return to puppyrouter app to finish signing in."
+            "Authorization received. Return to PuppyRouter Tool to finish signing in."
         } else {
-            "Authorization was denied. Return to puppyrouter app to try again."
+            "Authorization was denied. Return to PuppyRouter Tool to try again."
         },
     )
 }

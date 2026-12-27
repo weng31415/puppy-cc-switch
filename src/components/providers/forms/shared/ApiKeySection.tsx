@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { puppyRouterKeyPage } from "@/lib/puppyrouterLinks";
 import ApiKeyInput from "../ApiKeyInput";
+import { settingsApi } from "@/lib/api";
 import type { ProviderCategory } from "@/types";
 
 interface ApiKeySectionProps {
@@ -17,6 +18,8 @@ interface ApiKeySectionProps {
     thirdParty: string;
   };
   disabled?: boolean;
+  /** 输入框下方的红字 */
+  error?: string;
   /** 保存时会校验 Key 非空的表单才传；官方 / 云厂商 / 禁用时不标星 */
   required?: boolean;
   isPartner?: boolean;
@@ -37,6 +40,7 @@ export function ApiKeySection({
   disabled,
   required = false,
   hint,
+  error,
 }: ApiKeySectionProps) {
   const { t } = useTranslation();
 
@@ -76,8 +80,12 @@ export function ApiKeySection({
         keyPage ? (
           <a
             href={keyPage}
-            target="_blank"
             rel="noopener noreferrer"
+            onClick={(event) => {
+              event.preventDefault();
+              void settingsApi.openExternal(keyPage).catch(() => undefined);
+            }}
+            onAuxClick={(event) => event.preventDefault()}
             className="text-caption text-blue-400 dark:text-blue-500 hover:text-blue-500 dark:hover:text-blue-400 transition-colors"
           >
             {t("providerForm.getApiKey", { defaultValue: "获取 API Key" })} ↗
@@ -85,6 +93,7 @@ export function ApiKeySection({
         ) : null
       }
       hint={hint || undefined}
+      error={error}
     />
   );
 }

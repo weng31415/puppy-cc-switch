@@ -86,11 +86,23 @@ export interface PuppyRouterApiKeyList {
 }
 
 export interface PuppyRouterConfigReport {
-  scope: "staged" | "direct" | "native" | "proxy" | "launch";
+  scope: "staged" | "direct" | "native" | "proxy";
   desktopKeyProtected?: boolean;
+  effective?:
+    | "official"
+    | "managed"
+    | "apiKey"
+    | "external"
+    | "proxy"
+    | "nativeDefault"
+    | "nativeOther"
+    | "unknown";
+  selection?: string;
   issues: (
     | "ProviderMissing"
     | "ProviderNotCurrent"
+    | "OfficialConfigMismatch"
+    | "OfficialAccountMismatch"
     | "NativeMissing"
     | "ProxyNotSelected"
     | "ProxyDetached"
@@ -117,6 +129,7 @@ export interface PuppyRouterConfigReport {
 
 export interface PuppyRouterApplyKeyResult {
   synced: boolean;
+  clientConfigChanged?: boolean;
   tokenId: number;
   name: string;
   maskedKey: string;
@@ -170,6 +183,21 @@ async function invokePuppyRouterAccount<T>(
 export const puppyrouterAccountApi = {
   async diagnoseConfig(targetApp: string): Promise<PuppyRouterConfigReport> {
     return invoke("diagnose_puppyrouter_config", { targetApp });
+  },
+  async restoreRoute(targetApp: string, selection: string): Promise<boolean> {
+    return invoke("restore_current_puppyrouter_route", {
+      targetApp,
+      selection,
+    });
+  },
+  async restoreOfficial(
+    targetApp: string,
+    selection: string,
+  ): Promise<boolean> {
+    return invoke("restore_current_official_provider", {
+      targetApp,
+      selection,
+    });
   },
   async reapplyConfig(targetApp: string): Promise<boolean> {
     return invoke("reapply_puppyrouter_config", { targetApp });
@@ -235,11 +263,13 @@ export const puppyrouterAccountApi = {
     tokenId: number,
     targetApp: string,
     diagnosticScope?: PuppyRouterConfigReport["scope"],
+    diagnosticSelection?: string,
   ): Promise<PuppyRouterApplyKeyResult> {
     return await invokePuppyRouterAccount("apply_puppyrouter_api_key", {
       tokenId,
       targetApp,
       ...(diagnosticScope && { diagnosticScope }),
+      ...(diagnosticSelection && { diagnosticSelection }),
     });
   },
 };

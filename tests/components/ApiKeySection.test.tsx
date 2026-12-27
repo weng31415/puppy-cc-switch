@@ -3,6 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiKeySection } from "@/components/providers/forms/shared/ApiKeySection";
 
+const { openExternal } = vi.hoisted(() => ({
+  openExternal: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("@/lib/api", () => ({ settingsApi: { openExternal } }));
+
 const { copyText } = vi.hoisted(() => ({
   copyText: vi.fn(() => Promise.resolve()),
 }));
@@ -47,6 +52,19 @@ describe("ApiKeySection", () => {
     renderSection({ websiteUrl: "https://puppyrouter.com/?ref=example" });
     expect(screen.getByRole("link")).toHaveAttribute(
       "href",
+      "https://puppyrouter.com/console/token",
+    );
+  });
+
+  it("opens the API Key website via settingsApi.openExternal", async () => {
+    openExternal.mockClear();
+    renderSection({ websiteUrl: "https://puppyrouter.com/?ref=ignored" });
+
+    const link = screen.getByRole("link", { name: /providerForm\.getApiKey/ });
+    expect(link).not.toHaveAttribute("target");
+    await userEvent.click(link);
+
+    expect(openExternal).toHaveBeenCalledWith(
       "https://puppyrouter.com/console/token",
     );
   });

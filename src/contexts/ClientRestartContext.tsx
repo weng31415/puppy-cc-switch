@@ -3,8 +3,16 @@ import {
   useCallback,
   useContext,
   useState,
+  useRef,
   type ReactNode,
 } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { appHas } from "@/config/appSpecs";
+import { desktopAppApi } from "@/lib/api/desktopApp";
+import {
+  requestDesktopAppRestart,
+  useDesktopRestartRequest,
+} from "@/utils/desktopRestartToast";
 import { useTranslation } from "react-i18next";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { Button } from "@/components/ui/button";
@@ -34,6 +42,17 @@ export function ClientRestartProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState<Notice[]>([]);
   const current = pending[0];
+  const activeNotice = useRef<Notice | undefined>(undefined);
+  activeNotice.current = current;
+  const queryClient = useQueryClient();
+  const request = useDesktopRestartRequest();
+  const { data: desktop } = useQuery({
+    queryKey: ["desktop-app-status", current?.app],
+    queryFn: () => desktopAppApi.getStatus(current.app, true),
+    enabled: Boolean(current && appHas(current.app, "desktopApp")),
+    retry: false,
+    staleTime: 0,
+  });
   const show = useCallback((notice: Notice) => {
     if (
       !needsClientRestart(notice.app) &&
@@ -55,15 +74,18 @@ export function ClientRestartProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
   const finish = () => {
-    setPending((items) => items.slice(1));
-    current?.onAcknowledged?.();
+    // The restart may complete after the selection has changed again.
+    if (!current || activeNotice.current !== current) return;
+    activeNotice.current = undefined;
+    setPending((items) => (items[0] === current ? items.slice(1) : items));
+    current.onAcknowledged?.();
   };
   const required = current && needsClientRestart(current.app);
   return (
     <ClientRestartContext.Provider value={show}>
       {children}
       <Dialog
-        open={Boolean(current)}
+        open={Boolean(current) && !request}
         onOpenChange={(open) => {
           if (!open && !required) finish();
         }}
@@ -101,6 +123,25 @@ export function ClientRestartProvider({ children }: { children: ReactNode }) {
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>
+                {desktop?.supported && desktop.installed && (
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      requestDesktopAppRestart({
+                        app: current.app,
+                        displayName:
+                          desktop.displayName || APP_DISPLAY_NAME[current.app],
+                        // Never skip the unsaved-work warning based on a cached probe.
+                        running: true,
+                        t,
+                        queryClient,
+                        onRestarted: finish,
+                      })
+                    }
+                  >
+                    {t("appPage.desktopApp.restartApp")}
+                  </Button>
+                )}
                 <Button onClick={finish}>
                   {t(
                     required

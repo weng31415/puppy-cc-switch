@@ -689,14 +689,14 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
-          name: puppyrouter app ${{ github.ref_name }}
+          name: PuppyRouter Tool ${{ github.ref_name }}
           prerelease: true
           body: |
-            ## puppyrouter app ${{ github.ref_name }}
+            ## PuppyRouter Tool ${{ github.ref_name }}
 
             🌐 **Official Website / 官方网站 / 公式サイト**: [puppyrouter.com](https://puppyrouter.com)
 
-            Manage providers for 16 AI applications, including Claude Code, Codex, Gemini CLI, and Grok Build.
+            Manage providers for 19 AI applications, including Claude Code, Codex, Gemini CLI, Grok Build, CodeBuddy, ZCode, and Qoder CLI.
 
             ### 下载
 

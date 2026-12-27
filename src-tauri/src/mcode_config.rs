@@ -11,6 +11,9 @@ use std::{
 };
 
 pub(crate) fn data_dir() -> PathBuf {
+    if let Some(dir) = crate::settings::get_override_dir(&crate::app_config::AppType::Mcode) {
+        return dir;
+    }
     explicit_data_dir(
         std::env::var("MINIMAX_DATA_DIR").ok().as_deref(),
         std::env::var("MAVIS_DATA_DIR").ok().as_deref(),
@@ -121,6 +124,22 @@ fn read(path: &Path) -> Result<serde_yaml::Value, AppError> {
         ));
     }
     Ok(value)
+}
+
+/// Only the primary default, not the independently selected light model.
+pub(crate) fn default_provider() -> Result<Option<String>, AppError> {
+    let document = read(&config_path())?;
+    Ok(document
+        .get("defaultModel")
+        .and_then(serde_yaml::Value::as_str)
+        .filter(|model| !model.is_empty())
+        .map(|model| {
+            model
+                .strip_prefix("custom_provider:")
+                .and_then(|id| id.split_once('/'))
+                .map(|(id, _)| id.to_owned())
+                .unwrap_or_default()
+        }))
 }
 
 pub(crate) fn get_providers() -> Result<IndexMap<String, Value>, AppError> {
@@ -716,7 +735,7 @@ mod capability_tests {
             original
         );
         McpService::upsert_server(&state, server).unwrap();
-        crate::mcp::mcode::import(&state).unwrap();
+        crate::mcp::mcode::import(&state, None).unwrap();
         assert!(!db.get_all_mcp_servers().unwrap()["keep"].apps.mcode);
         let path = crate::prompt_files::prompt_file_path(&AppType::Mcode).unwrap();
         fs::write(
@@ -781,5 +800,25 @@ mod capability_tests {
         SkillService::remove_from_app("cc-switch-validation", &AppType::Mcode).unwrap();
         assert!(!data_dir().join("skills/cc-switch-validation").exists());
         SkillService::sync_to_app_dir("cc-switch-validation", &AppType::Mcode).unwrap();
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn settings_override_takes_precedence_over_env_vars() {
+        let dir = tempfile::tempdir().unwrap();
+        let env_dir = dir.path().join("from-env");
+        let override_dir = dir.path().join("from-settings");
+        let _env = crate::test_support::EnvVars::new()
+            .set("CC_SWITCH_TEST_HOME", dir.path())
+            .set("MINIMAX_DATA_DIR", &env_dir);
+
+        let prev = crate::settings::get_settings();
+        let mut next = prev.clone();
+        next.mcode_config_dir = Some(override_dir.to_string_lossy().into_owned());
+        crate::settings::update_settings(next).unwrap();
+
+        assert_eq!(data_dir(), override_dir);
+
+        crate::settings::update_settings(prev).unwrap();
     }
 }

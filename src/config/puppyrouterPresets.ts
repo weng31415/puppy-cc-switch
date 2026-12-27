@@ -4,8 +4,10 @@ import type { ProviderCategory } from "@/types";
 export function showProviderPreset(preset: {
   category?: ProviderCategory;
   providerType?: string;
+  isPartner?: boolean;
 }) {
   return (
-    preset.category === "official" || preset.providerType === "puppyrouter"
+    !preset.isPartner &&
+    (preset.category === "official" || preset.providerType === "puppyrouter")
   );
 }

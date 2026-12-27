@@ -1,0 +1,39 @@
+{
+  "version": "4.0.64",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新增 CodeBuddy、ZCode 和 Qoder CLI。",
+      "en": "Manage CodeBuddy, ZCode and Qoder CLI from PuppyRouter.",
+      "ja": "CodeBuddy、ZCode、Qoder CLI に対応しました。",
+      "zh-TW": "新增 CodeBuddy、ZCode 和 Qoder CLI。"
+    },
+    {
+      "type": "improve",
+      "zh": "从官方卡片切换账号，诊断可核对登录方式并恢复所选配置。",
+      "en": "Switch official accounts from cards. Check and restore the selected configuration in Diagnostics.",
+      "ja": "公式カードでアカウントを切り替え、診断で設定を確認・復元できます。",
+      "zh-TW": "從官方卡片切換帳號，診斷可核對登入方式並還原所選設定。"
+    },
+    {
+      "type": "new",
+      "zh": "Antigravity 支持直连、路由、故障转移和聚合。",
+      "en": "Antigravity now supports direct connections, routing, failover and model aggregation.",
+      "ja": "Antigravity で直接接続、ルーティング、フェイルオーバー、モデル集約に対応しました。",
+      "zh-TW": "Antigravity 支援直連、路由、容錯移轉和模型聚合。"
+    },
+    {
+      "type": "fix",
+      "zh": "修复会话迁移时新增消息丢失及旧设置覆盖供应商选择的问题。",
+      "en": "Keep new messages during Codex history migration and protect recent provider switches.",
+      "ja": "Codex の履歴移行中に追加したメッセージと、直近のプロバイダー選択を保持します。",
+      "zh-TW": "修正移轉對話時遺失新訊息，以及舊設定覆寫供應商選擇的問題。"
+    }
+  ],
+  "details": {
+    "zh": "已有的 PuppyRouter 登录和 Codex 账号卡会保留。切换供应商后，请按提示重启相应客户端。仅更改同一密钥的云端分组无需重启。用量统计改进了 Claude Code 会话记录，并加入 GPT-6.3 Astra 费用估算。可在同步设置中选择加密。",
+    "zh-TW": "原有的 PuppyRouter 登入和 Codex 帳號卡會保留。切換供應商後，請依提示重新啟動用戶端。僅變更同一金鑰的雲端群組無須重啟。用量統計改善了 Claude Code 對話記錄，並加入 GPT-6.3 Astra 費用估算。可在同步設定中選擇加密。",
+    "en": "Your PuppyRouter sign-in and existing Codex account cards are retained. Restart the affected client if prompted. Changing the cloud group for the same key needs no restart. Usage includes improved Claude Code session records and GPT-6.3 Astra cost estimates. Encryption is optional in sync settings.",
+    "ja": "PuppyRouter のログインと既存の Codex アカウントカードは保持されます。切り替え後は必要に応じてクライアントを再起動してください。同じキーのクラウドグループ変更だけなら再起動は不要です。Claude Code の使用量集計を改善し、GPT-6.3 Astra の費用見積もりを追加しました。同期設定で暗号化を選択できます。"
+  }
+}

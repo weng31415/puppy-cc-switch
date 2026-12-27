@@ -111,28 +111,27 @@ pub(super) fn update_usage_script(
     Ok(true)
 }
 
-pub(super) fn update(
+/// Caller holds the per-app switch lock throughout validation and writing.
+pub(super) fn update_locked(
     state: &AppState,
     original_id: Option<&str>,
     mut provider: Provider,
 ) -> Result<bool, AppError> {
     let app_type = AppType::Pi;
-    let _guard =
-        futures::executor::block_on(state.proxy_service.lock_switch_for_app(app_type.as_str()));
     let original_id = original_id.unwrap_or(&provider.id).to_string();
-    if original_id != provider.id {
-        return Err(AppError::InvalidInput(
-            "Pi provider keys cannot be renamed".to_string(),
-        ));
-    }
 
     state
         .db
         .get_provider_by_id(&original_id, &app_type)?
         .ok_or_else(|| AppError::InvalidInput(format!("Pi provider '{original_id}' not found")))?;
+
     strip_unsupported_pi_metadata(&mut provider);
     ProviderService::validate_provider_settings(&app_type, &provider)?;
     ProviderService::normalize_usage_script_credential_overrides(&app_type, &mut provider);
+
+    if original_id != provider.id {
+        return super::pi_family::rename(state, &app_type, &original_id, &provider);
+    }
 
     let previous_native =
         crate::pi_config::replace_pi_provider_if_present(&original_id, &provider.settings_config)?;
@@ -417,8 +416,13 @@ mod tests {
         )
         .unwrap();
 
-        update(&state, Some("cc-switch-test"), input("model-b"))
-            .expect("global default must not block model edits");
+        ProviderService::update(
+            &state,
+            AppType::Pi,
+            Some("cc-switch-test"),
+            input("model-b"),
+        )
+        .expect("global default must not block model edits");
         ProviderService::remove_from_live_config(&state, AppType::Pi, "cc-switch-test")
             .expect("global default must not block removal");
         assert!(!crate::pi_config::pi_provider_exists("cc-switch-test").unwrap());
@@ -473,7 +477,8 @@ mod tests {
             .expect("read provider")
             .expect("provider");
         edited.settings_config["anotherField"] = json!(true);
-        update(&state, Some("anthropic"), edited).expect("edit explicit provider");
+        ProviderService::update(&state, AppType::Pi, Some("anthropic"), edited)
+            .expect("edit explicit provider");
 
         assert_eq!(fs::read(auth_path).expect("read auth"), auth_contents);
         assert_eq!(
@@ -549,7 +554,8 @@ mod tests {
         let mut local = listed["cc-switch-test"].clone();
         local.name = "Local edit".to_string();
         local.settings_config["name"] = json!("Local edit");
-        update(&state, Some("cc-switch-test"), local).expect("edit the refreshed native provider");
+        ProviderService::update(&state, AppType::Pi, Some("cc-switch-test"), local)
+            .expect("edit the refreshed native provider");
         assert_eq!(
             crate::pi_config::read_pi_native_provider("cc-switch-test")
                 .expect("read native provider")
@@ -867,8 +873,13 @@ mod tests {
         assert!(crate::pi_config::pi_provider_exists("cc-switch-test").unwrap());
 
         let original = input("model-a");
-        update(&state, Some("cc-switch-test"), original.clone())
-            .expect("an edit that keeps every model does not need the default selection");
+        ProviderService::update(
+            &state,
+            AppType::Pi,
+            Some("cc-switch-test"),
+            original.clone(),
+        )
+        .expect("an edit that keeps every model does not need the default selection");
 
         ProviderService::remove_from_live_config(&state, AppType::Pi, "cc-switch-test")
             .expect("global selection is advisory for removal");

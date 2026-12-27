@@ -79,6 +79,7 @@ export const CodexAuthSection: React.FC<CodexAuthSectionProps> = ({
       </label>
 
       <JsonEditor
+        id="codexAuth"
         value={value}
         onChange={handleChange}
         placeholder={t("codexConfig.authJsonPlaceholder")}
@@ -321,6 +322,7 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
       </div>
 
       <JsonEditor
+        id="codexConfig"
         value={localValue}
         onChange={handleLocalChange}
         placeholder=""

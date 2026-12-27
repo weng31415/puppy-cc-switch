@@ -112,6 +112,19 @@ impl LocalLogin {
 }
 
 impl CodexOAuthManager {
+    /// Read-only comparison for diagnostics. A match is not proof that we
+    /// wrote this login and never authorizes adopting or deleting credentials.
+    pub(crate) async fn matches_local_identity(&self, id: &str, auth: &Value) -> bool {
+        let Some(login) = LocalLogin::parse(auth) else {
+            return false;
+        };
+        self.accounts
+            .read()
+            .await
+            .get(id)
+            .is_some_and(|account| account.same_identity(&login.data))
+    }
+
     pub(crate) async fn local_login_status(&self) -> LocalLoginStatus {
         let Some(auth) = local_chatgpt_login() else {
             return LocalLoginStatus::Unavailable;

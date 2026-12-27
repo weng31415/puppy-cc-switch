@@ -71,6 +71,12 @@ pub struct DshAccountStatus {
     pub top_up_url: Option<String>,
     /// Profile or balance query failure; the login itself is kept.
     pub error: Option<String>,
+    /// Profile and balance were asked for (`status(true)`); false means only the
+    /// local login record was read.
+    pub queried: bool,
+    /// SHA-256 of the stored token. `issuer` is only the platform origin, so this
+    /// is what tells two logins apart when carrying a ↻ balance across a local refresh.
+    pub grant_fingerprint: Option<String>,
 }
 
 enum PlatformError {
@@ -187,8 +193,16 @@ fn validated_origin(issuer: &str) -> Result<&'static str, String> {
     }
 }
 
-/// The shared login plus, when signed in, the account profile and balance.
-pub async fn status() -> Result<DshAccountStatus, String> {
+fn grant_fingerprint(token: &str) -> String {
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The shared login plus, when signed in and `remote` is true, the account profile
+/// and balance. With `remote` false nothing is sent to Platform (manual-only quota).
+pub async fn status(remote: bool) -> Result<DshAccountStatus, String> {
     let Some((token, issuer)) = crate::dsh_config::account_grant().map_err(|e| e.to_string())?
     else {
         return Ok(DshAccountStatus::default());
@@ -199,8 +213,13 @@ pub async fn status() -> Result<DshAccountStatus, String> {
         usage_url: Some(format!("{origin}/usage")),
         top_up_url: Some(format!("{origin}/top_up")),
         issuer: Some(issuer),
+        queried: remote,
+        grant_fingerprint: Some(grant_fingerprint(&token)),
         ..Default::default()
     };
+    if !remote {
+        return Ok(status);
+    }
     let client = crate::proxy::http_client::no_redirect()?;
     let (profile, balance) = tokio::join!(
         platform_request(
@@ -628,8 +647,8 @@ async fn respond(
     stream.shutdown().await
 }
 
-const PAGE_DONE: &str = "<!doctype html><meta charset=utf-8><title>puppyrouter app</title><body style=\"font-family:system-ui;padding:48px\"><h2>登录成功 · Signed in</h2><p>可以关闭这个页面，回到 puppyrouter app。<br>You can close this page and return to puppyrouter app.</p></body>";
-const PAGE_FAILED: &str = "<!doctype html><meta charset=utf-8><title>puppyrouter app</title><body style=\"font-family:system-ui;padding:48px\"><h2>登录没有完成 · Sign-in not completed</h2><p>回到 puppyrouter app 重试。<br>Return to puppyrouter app and try again.</p></body>";
+const PAGE_DONE: &str = "<!doctype html><meta charset=utf-8><title>PuppyRouter Tool</title><body style=\"font-family:system-ui;padding:48px\"><h2>登录成功 · Signed in</h2><p>可以关闭这个页面，回到 PuppyRouter Tool。<br>You can close this page and return to PuppyRouter Tool.</p></body>";
+const PAGE_FAILED: &str = "<!doctype html><meta charset=utf-8><title>PuppyRouter Tool</title><body style=\"font-family:system-ui;padding:48px\"><h2>登录没有完成 · Sign-in not completed</h2><p>回到 PuppyRouter Tool 重试。<br>Return to PuppyRouter Tool and try again.</p></body>";
 
 /// `Ok(false)` while waiting for the browser; `Ok(true)` once the login is stored.
 pub fn poll_login(flow_id: &str) -> Result<bool, String> {
@@ -717,7 +736,7 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let issuer = format!("http://{}", listener.local_addr().unwrap());
         crate::dsh_config::store_account_grant("test-token", &issuer).unwrap();
-        assert!(status().await.unwrap_err().contains("issuer"));
+        assert!(status(true).await.unwrap_err().contains("issuer"));
         sign_out().await.unwrap();
         assert!(crate::dsh_config::account_grant().unwrap().is_none());
         assert!(
@@ -729,6 +748,39 @@ mod tests {
             Some(value) => std::env::set_var("DSH_HOME", value),
             None => std::env::remove_var("DSH_HOME"),
         }
+    }
+
+    /// Manual-only quota: reading the login must not reach Platform. A fake token sent
+    /// there would come back expired (401) or as a request error.
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn local_status_reads_the_login_without_contacting_platform() {
+        let home = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("DSH_HOME");
+        std::env::set_var("DSH_HOME", home.path());
+        crate::dsh_config::store_account_grant("test-token", PLATFORM_ORIGIN).unwrap();
+
+        let status = status(false).await.unwrap();
+
+        match previous {
+            Some(value) => std::env::set_var("DSH_HOME", value),
+            None => std::env::remove_var("DSH_HOME"),
+        }
+        assert!(status.signed_in);
+        assert!(!status.queried);
+        assert!(!status.expired, "Platform was contacted");
+        assert_eq!(status.error, None, "Platform was contacted");
+        assert_eq!(status.profile, None);
+        assert_eq!(
+            status.grant_fingerprint.as_deref(),
+            Some(grant_fingerprint("test-token").as_str())
+        );
+    }
+
+    #[test]
+    fn grant_fingerprint_changes_with_the_token() {
+        assert_eq!(grant_fingerprint("a").len(), 64);
+        assert_ne!(grant_fingerprint("a"), grant_fingerprint("b"));
     }
 
     #[test]

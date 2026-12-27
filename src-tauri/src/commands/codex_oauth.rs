@@ -30,20 +30,23 @@ pub(crate) async fn codex_local_chatgpt_login(
 }
 
 async fn ensure_account_cards(state: &AppState) -> Result<(), String> {
-    let ids = state
+    use crate::services::provider::official_account_cards::{sync_app_cards, OfficialAccountEntry};
+    let accounts = state
         .codex_oauth_manager
         .list_accounts()
         .await
         .into_iter()
-        .filter(|a| !a.reauth_required)
-        .map(|a| a.id)
+        .map(|account| OfficialAccountEntry {
+            id: account.id,
+            login: account.login,
+        })
         .collect::<Vec<_>>();
-    state
-        .db
-        .ensure_codex_account_cards(&ids)
+    sync_app_cards(&state.db, &AppType::Codex, &accounts)
+        .map(|_| ())
         .map_err(|_| "codex_account_card_failed".to_string())
 }
 
+#[cfg(test)]
 pub(crate) async fn sync_codex_account_cards(state: &AppState) -> Result<(), String> {
     let _guard = state
         .proxy_service
@@ -56,7 +59,7 @@ async fn collect_login(state: &AppState, identity: &str) -> Result<(), String> {
     let _guard = crate::mode::controller::lock_settled(state, &AppType::Codex)
         .await
         .map_err(|_| "codex_local_login_failed".to_string())?;
-    state
+    let id = state
         .codex_oauth_manager
         .collect_local_login(identity)
         .await
@@ -67,7 +70,24 @@ async fn collect_login(state: &AppState, identity: &str) -> Result<(), String> {
             }
             .to_string()
         })?;
-    ensure_account_cards(state).await
+    ensure_account_cards(state).await?;
+    // The shared synchronizer skips unreadable records. Import must not claim
+    // success when the account's reserved id was taken by a damaged card.
+    let cards = state
+        .db
+        .get_provider_rows(&AppType::Codex)
+        .map_err(|_| "codex_account_card_failed".to_owned())?;
+    if !cards.readable.values().any(|card| {
+        crate::services::provider::official_account_cards::bound_official_account_id(
+            &AppType::Codex,
+            card,
+        )
+        .as_deref()
+            == Some(id.as_str())
+    }) {
+        return Err("codex_account_card_failed".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -77,6 +97,7 @@ pub(crate) async fn collect_codex_local_login(
     identity: String,
 ) -> Result<(), String> {
     let result = collect_login(state.inner(), &identity).await;
+    super::official_cards_sync::emit_official_cards_updated(&app, &AppType::Codex);
     crate::tray::schedule_tray_status_check(&app);
     result
 }
@@ -149,7 +170,7 @@ async fn query_codex_oauth_quota_for(
         &token,
         Some(&chatgpt_account_id),
         "codex_oauth",
-        "Codex OAuth access token expired or rejected. Please re-login via cc-switch.",
+        "Codex OAuth access token expired or rejected. Please re-login via PuppyRouter.",
     )
     .await
 }

@@ -90,20 +90,25 @@ pub(super) fn add(
         commit(None)
     }
 }
-pub(super) fn update(
+/// Caller holds the per-app switch lock throughout validation and writing.
+pub(super) fn update_locked(
     state: &AppState,
     original_id: Option<&str>,
     mut provider: Provider,
 ) -> Result<bool, AppError> {
-    let _guard = futures::executor::block_on(state.proxy_service.lock_switch_for_app("omp"));
-    if original_id.is_some_and(|id| id != provider.id) {
-        return Err(AppError::Config("omp.errors.renameProvider".into()));
-    }
+    let original_id = original_id.unwrap_or(&provider.id).to_string();
     state
         .db
-        .get_provider_by_id(&provider.id, &AppType::Omp)?
+        .get_provider_by_id(&original_id, &AppType::Omp)?
         .ok_or_else(|| AppError::Config("omp.errors.providerMissing".into()))?;
     prepare(&mut provider)?;
+    if original_id != provider.id {
+        let path = omp_config::get_omp_models_path()?;
+        if !path.exists() && path.with_file_name("models.json").exists() {
+            return Err(AppError::Config("omp.errors.legacyModelsJson".into()));
+        }
+        return super::pi_family::rename(state, &AppType::Omp, &original_id, &provider);
+    }
     omp_config::change_and_commit(
         &provider.id,
         Some(&provider.settings_config),
@@ -185,7 +190,7 @@ mod tests {
         let mut edited = provider();
         edited.settings_config["models"][0]["id"] = json!("b");
         edited.settings_config["apiKey"] = json!("cc-switch-validation-key");
-        update(&state, None, edited).unwrap();
+        ProviderService::update(&state, AppType::Omp, None, edited).unwrap();
         let written = fs::read_to_string(&path).unwrap();
         assert!(written.starts_with("# user header\nnotes: 'verbatim'\nproviders:\n  other:\n    baseUrl: https://other.example # keep\n"));
         assert!(written.ends_with("\n# user footer\n"));

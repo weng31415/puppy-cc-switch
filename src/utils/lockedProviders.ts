@@ -18,6 +18,9 @@ export const PUPPYROUTER_PROVIDER_IDS: Record<AppId, string> = {
   omp: "puppyrouter-cloud",
   copilot: "puppyrouter-cloud",
   workbuddy: "puppyrouter-cloud",
+  codebuddy: "gpt-5.5",
+  zcode: "puppyrouter-cloud",
+  qoder: "puppyrouter-cloud",
 };
 
 const OFFICIAL_PROVIDER_IDS: Partial<Record<AppId, string>> = {
@@ -29,7 +32,10 @@ const OFFICIAL_PROVIDER_IDS: Partial<Record<AppId, string>> = {
 };
 
 export function isCodexAccountCard(id?: string) {
-  return !!id && /^codex-account-[0-9a-f]{64}$/.test(id);
+  return (
+    !!id &&
+    /^codex-(?:account-[0-9a-f]{64}|official-acct-[0-9a-f]{16})$/.test(id)
+  );
 }
 
 export function isPuppyRouterProvider(
@@ -38,7 +44,8 @@ export function isPuppyRouterProvider(
 ): boolean {
   if (
     !provider ||
-    (provider.id === "puppyrouter-cloud" &&
+    ((provider.id === "puppyrouter-cloud" ||
+      provider.id === PUPPYROUTER_PROVIDER_IDS.codebuddy) &&
       provider.meta?.providerType !== "puppyrouter")
   )
     return false;

@@ -1,4 +1,5 @@
 //! Read the settings consumed by the active client. Only status codes cross IPC.
+mod effective;
 #[cfg(test)]
 mod tests;
 use super::{api_keys_match, official_endpoint, owns, provider_id};
@@ -12,6 +13,7 @@ use crate::provider::Provider;
 use crate::services::provider::{agy_direct, codex_direct};
 use crate::services::ProviderService;
 use crate::store::AppState;
+pub(crate) use effective::restore_official;
 use serde::Serialize;
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item, TableLike};
@@ -23,13 +25,14 @@ pub enum Scope {
     Direct,
     Native,
     Proxy,
-    Launch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Issue {
     ProviderMissing,
     ProviderNotCurrent,
+    OfficialConfigMismatch,
+    OfficialAccountMismatch,
     NativeMissing,
     ProxyNotSelected,
     ProxyDetached,
@@ -59,6 +62,10 @@ pub struct Report {
     pub scope: Scope,
     pub issues: Vec<Issue>,
     pub desktop_key_protected: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effective: Option<effective::Source>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<String>,
 }
 
 impl Report {
@@ -68,6 +75,8 @@ impl Report {
                 matches!(
                     issue,
                     Issue::ProviderMissing
+                        | Issue::OfficialConfigMismatch
+                        | Issue::OfficialAccountMismatch
                         | Issue::SavedConfigInvalid
                         | Issue::ExternalAuth
                         | Issue::NativeProfileConflict
@@ -83,6 +92,8 @@ impl Report {
             scope,
             issues: Vec::new(),
             desktop_key_protected: false,
+            effective: None,
+            selection: None,
         }
     }
     fn flag(&mut self, issue: Issue) {
@@ -120,6 +131,12 @@ pub(in crate::services::provider) fn native_entry(
                 entry
             })),
         AppType::OpenClaw => crate::openclaw_config::get_provider(id),
+        AppType::Codebuddy => {
+            crate::codebuddy_config::get_providers().map(|mut p| p.shift_remove(id))
+        }
+        AppType::ZCode => crate::zcode_config::get_providers().map(|mut p| p.remove(id)),
+        AppType::Qoder => crate::qoder_models::providers(crate::qoder_config::current_edition())
+            .map(|mut p| p.shift_remove(id)),
         AppType::Hermes => crate::hermes_config::get_provider(id),
         AppType::Pi => crate::pi_config::read_pi_native_provider(id),
         AppType::Omp => crate::omp_config::get_providers().map(|mut p| p.shift_remove(id)),
@@ -212,6 +229,7 @@ pub(crate) fn enable_staged_direct(
     state: &AppState,
     app: AppType,
     id: &str,
+    selection: Option<&str>,
 ) -> Result<crate::services::provider::SwitchResult, AppError> {
     let changed = || {
         AppError::InvalidInput("PuppyRouter configuration changed; run diagnostics again".into())
@@ -224,11 +242,38 @@ pub(crate) fn enable_staged_direct(
         return Err(changed());
     }
     let report = futures::executor::block_on(inspect(state, &app));
-    if report.scope != Scope::Staged || report.issues != [Issue::ProviderNotCurrent] {
+    if report.scope != Scope::Staged
+        || report.issues != [Issue::ProviderNotCurrent]
+        || report.selection.as_deref() != selection
+    {
         return Err(changed());
+    }
+    if app == AppType::Agy {
+        // This path already holds the same switch lock as switch_with_login.
+        return agy_direct::switch(state, None, id);
     }
     let rows = state.db.get_provider_rows(&app)?;
     ProviderService::switch_normal(state, app, id, &rows.readable)
+}
+
+/// A repair may reapply the selected card, but it is not a request to
+/// replace a catalog that the user manages outside PuppyRouter. Carry its
+/// live reference in this write only. Never open the referenced file.
+pub(in crate::services::provider) fn codex_repair_target(
+    row: &Provider,
+) -> Result<Provider, AppError> {
+    let parse = |text: &str| {
+        text.parse::<DocumentMut>()
+            .map_err(|_| AppError::Config("Invalid Codex configuration".into()))
+    };
+    let live = parse(&crate::codex_config::read_codex_config_text()?)?;
+    let mut target = row.clone();
+    if let Some(pointer) = codex::foreign_catalog(&live) {
+        let mut config = parse(string(&row.settings_config, "/config"))?;
+        config[codex::MODEL_CATALOG_JSON] = Item::Value(pointer.clone());
+        target.settings_config["config"] = Value::String(config.to_string());
+    }
+    Ok(target)
 }
 
 pub(in crate::services::provider) fn write_existing_client(
@@ -239,6 +284,11 @@ pub(in crate::services::provider) fn write_existing_client(
     let id = &row.id;
     let config = &row.settings_config;
     match app {
+        AppType::Codex => {
+            let target = codex_repair_target(row)?;
+            crate::services::provider::write_live_for_state(state, app, &target)?;
+            Ok(true)
+        }
         AppType::Pi => Ok(crate::pi_config::replace_pi_provider_if_present(id, config)?.is_some()),
         AppType::Omp => crate::omp_config::change_and_commit(
             id,
@@ -246,6 +296,21 @@ pub(in crate::services::provider) fn write_existing_client(
             crate::omp_config::Change::ReplaceIfPresent,
             |old| Ok(old.is_some()),
         ),
+        AppType::Qoder => {
+            crate::qoder_models::validate_provider(id, config)?;
+            crate::qoder_models::change_and_commit(
+                crate::qoder_config::current_edition(),
+                |document| {
+                    if document["providers"].get(id).is_none() {
+                        return Err(AppError::InvalidInput(
+                            "Qoder provider is no longer present".into(),
+                        ));
+                    }
+                    crate::qoder_models::put_provider_in(document, id, config.clone())
+                },
+                || Ok(true),
+            )
+        }
         AppType::Copilot => {
             crate::copilot_config::save_and_commit(id, Some(config), false, || Ok(true))
         }
@@ -286,7 +351,7 @@ async fn inspect_row(
     let saved_url = if *app == AppType::Codex {
         match codex_direct::project(&row) {
             Ok(projection) => {
-                let codex::Route::Custom { table, auth } = projection.route else {
+                let codex::Route::Custom { table, auth, .. } = projection.route else {
                     return Err(Issue::SavedConfigInvalid);
                 };
                 if table
@@ -321,22 +386,22 @@ async fn inspect_row(
     if !official_endpoint(&saved_url) {
         report.flag(Issue::SavedConfigInvalid);
     }
-    if *app == AppType::Agy {
-        report.scope = Scope::Launch;
-        let settings = agy_direct::live_settings(&row).map_err(|error| match error {
-            AppError::Localized {
-                key: "gemini.validation.missing_api_key",
-                ..
-            } => Issue::SavedKeyMissing,
-            _ => Issue::SavedConfigInvalid,
-        })?;
-        if string(&settings, "/env/GEMINI_API_KEY").is_empty() {
-            report.flag(Issue::KeyMissing);
-        }
-        return Ok(());
-    }
     if app.spec().additive {
-        return check_native(app, row, expected, report);
+        effective::native(app, report);
+        let checked = check_native(app, row, expected, report);
+        if report.effective == Some(effective::Source::NativeDefault)
+            && (report.scope != Scope::Native
+                || checked.is_err()
+                || report.issues.iter().any(|issue| {
+                    matches!(issue, Issue::NativeDisabled | Issue::NativeProfileConflict)
+                }))
+        {
+            report.effective = Some(effective::Source::Unknown);
+        }
+        return checked;
+    }
+    if *app == AppType::Agy && crate::agy_config::admin_gateway_path().is_some() {
+        return Err(Issue::NativeProfileConflict);
     }
     if *app == AppType::ClaudeDesktop && !desktop::is_supported_platform() {
         return Err(Issue::DesktopUnsupported);
@@ -346,12 +411,22 @@ async fn inspect_row(
     let active =
         current::inspect_provider_id(&state.db, app, &mode).map_err(|_| Issue::ReadFailed)?;
     if mode.is_proxy() {
-        return check_proxy(state, app, mode.attached, active.as_deref(), report).await;
+        return check_proxy(state, app, &mode, active.as_deref(), report).await;
     }
     if active.as_deref() != Some(id) {
+        let selected = active
+            .as_deref()
+            .map(|id| state.db.get_provider_by_id(id, app))
+            .transpose()
+            .map_err(|_| Issue::ReadFailed)?
+            .flatten();
+        let live = read_selected_client(app)?;
+        effective::direct(state, app, selected.as_ref(), &live, report).await?;
         return Err(Issue::ProviderNotCurrent);
     }
     report.scope = Scope::Direct;
+    let live = read_selected_client(app)?;
+    effective::direct(state, app, Some(&row), &live, report).await?;
     if *app == AppType::ClaudeDesktop {
         let credentials = desktop::direct_gateway_credentials(&row).map_err(|_| {
             if expected.1.trim().is_empty() {
@@ -362,7 +437,9 @@ async fn inspect_row(
         })?;
         return check_desktop(report, &(credentials.base_url, credentials.api_key));
     }
-    let live = read_client(app)?;
+    if *app == AppType::Agy {
+        return check_agy(&row, &live, report);
+    }
     if *app == AppType::Codex {
         return check_codex(&row, &live, report);
     }
@@ -413,13 +490,57 @@ async fn inspect_row(
     Ok(())
 }
 
+fn check_agy(row: &Provider, live: &Value, report: &mut Report) -> Result<(), Issue> {
+    let projected = agy_direct::projection(row).map_err(|_| Issue::SavedConfigInvalid)?;
+    let expected = projected.top.get("gateway").ok_or(Issue::SavedKeyMissing)?;
+    let credentials = (
+        string(expected, "/url").to_owned(),
+        string(expected, "/apiKey").to_owned(),
+    );
+    let gateway = &live["gateway"];
+    if gateway["enabled"] != true
+        || gateway["wireProtocol"] != expected["wireProtocol"]
+        || live.get("models") != projected.top.get("models")
+    {
+        report.flag(Issue::ModelConfigMismatch);
+    }
+    let url = string(gateway, "/url");
+    report.credentials(url, string(gateway, "/apiKey"), &credentials);
+    // The genai gateway also sends x-goog-api-key. Check both credentials, even
+    // when a manual edit left the bearer unchanged.
+    let headers = |gateway: &Value| {
+        gateway["customHeaders"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(name, value)| (name.to_ascii_lowercase(), value.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let mut actual_headers = headers(gateway);
+    let mut expected_headers = headers(expected);
+    if expected_headers.remove("x-goog-api-key").is_some() {
+        let key = actual_headers.remove("x-goog-api-key");
+        report.credentials(
+            url,
+            key.as_ref().and_then(Value::as_str).unwrap_or_default(),
+            &credentials,
+        );
+    }
+    if actual_headers != expected_headers {
+        report.flag(Issue::AuthSource);
+    }
+    Ok(())
+}
+
 fn check_native(
     app: &AppType,
     mut row: Provider,
     expected: (String, String),
     report: &mut Report,
 ) -> Result<(), Issue> {
-    if *app == AppType::Mcode && mcode_disabled(&row.settings_config) {
+    if (*app == AppType::Mcode && mcode_disabled(&row.settings_config))
+        || (*app == AppType::ZCode && row.settings_config["enabled"] == false)
+    {
         report.flag(Issue::NativeDisabled);
     }
     if *app == AppType::WorkBuddy {
@@ -459,6 +580,23 @@ fn check_native(
         return Ok(());
     }
     let native = native_entry(app, &mut row).map_err(|_| Issue::ReadFailed)?;
+    if *app == AppType::Codebuddy && native.is_some() {
+        let (visible, duplicate) =
+            crate::codebuddy_config::model_visibility(&row.id).map_err(|_| Issue::ReadFailed)?;
+        if !visible {
+            report.flag(Issue::NativeDisabled);
+        }
+        if duplicate {
+            report.flag(Issue::NativeProfileConflict);
+        }
+    }
+    if *app == AppType::ZCode
+        && crate::zcode_config::zcode_user_owned_provider_ids()
+            .map_err(|_| Issue::ReadFailed)?
+            .contains(&row.id)
+    {
+        report.flag(Issue::NativeProfileConflict);
+    }
     if matches!(app, AppType::Pi | AppType::Omp)
         && model_settings(&row.settings_config).any(|model| {
             model["baseUrl"]
@@ -489,7 +627,9 @@ fn check_native(
             );
         }
     }
-    if *app == AppType::Mcode && mcode_disabled(&row.settings_config) {
+    if (*app == AppType::Mcode && mcode_disabled(&row.settings_config))
+        || (*app == AppType::ZCode && row.settings_config["enabled"] == false)
+    {
         report.flag(Issue::NativeDisabled);
     }
     if uses_external_auth(app, &row.settings_config) {
@@ -509,35 +649,85 @@ fn mcode_disabled(config: &Value) -> bool {
 
 fn uses_external_auth(app: &AppType, config: &Value) -> bool {
     let provider = &config["provider"];
-    (*app == AppType::Kimi
-        && (provider.get("api_key_env").is_some() || provider.get("oauth").is_some()))
+    (*app == AppType::Agy
+        && crate::live::project::agy::row_custom_headers(config)
+            .iter()
+            .any(|(name, _)| {
+                ["x-goog-api-key", "authorization", "x-api-key"]
+                    .iter()
+                    .any(|k| name.eq_ignore_ascii_case(k))
+            }))
+        || (matches!(app, AppType::Qoder | AppType::Codebuddy)
+            && string(config, "/apiKey").contains("${"))
+        || (*app == AppType::Kimi
+            && (provider.get("api_key_env").is_some() || provider.get("oauth").is_some()))
         || (*app == AppType::Copilot && provider.get("bearerToken").is_some())
         || (*app == AppType::Pi && config.get("oauth").is_some())
         || (*app == AppType::Omp && config["auth"].as_str().is_some_and(|auth| auth != "apiKey"))
 }
 
+/// Restore only a confirmed drift on a running local route. Rechecking under
+/// the same lock as the selector prevents a stale dialog from changing a
+/// replacement route. This command never sends a cloud key to a proxy client.
+pub(crate) async fn restore_proxy(
+    state: &AppState,
+    app: &AppType,
+    selection: &str,
+) -> Result<bool, AppError> {
+    if !app.spec().route_mode {
+        return Ok(false);
+    }
+    let _guard = crate::mode::controller::lock_settled(state, app).await?;
+    let mode = device::mode_state(&DeviceStore::for_device(), app.as_str())?;
+    if !mode.is_proxy() || !mode.attached {
+        return Ok(false);
+    }
+    let Some(route) = mode.proxy_route.as_deref() else {
+        return Ok(false);
+    };
+    let report = inspect(state, app).await;
+    if report.scope != Scope::Proxy
+        || report.selection.as_deref() != Some(selection)
+        || report.issues.is_empty()
+        || !report.issues.iter().all(|issue| {
+            matches!(
+                issue,
+                Issue::ProxyConfigMismatch
+                    | Issue::DesktopProfile
+                    | Issue::KeyMismatch
+                    | Issue::KeyMissing
+                    | Issue::EndpointMismatch
+            )
+        })
+    {
+        return Ok(false);
+    }
+    crate::mode::controller::repair_attached_route_locked(state, app, route)
+        .await
+        .map_err(AppError::Message)
+}
+
 async fn check_proxy(
     state: &AppState,
     app: &AppType,
-    attached: bool,
+    mode: &device::ModeState,
     route: Option<&str>,
     report: &mut Report,
 ) -> Result<(), Issue> {
     let id = provider_id(app);
-    if route != Some(id) {
-        let stack = device::stack(&DeviceStore::for_device(), app.as_str())
-            .map_err(|_| Issue::ReadFailed)?;
-        let members = stack::published_members(&state.db, app, &stack, route)
-            .map_err(|_| Issue::ReadFailed)?;
-        if !members
+    let selected =
+        device::stack(&DeviceStore::for_device(), app.as_str()).map_err(|_| Issue::ReadFailed)?;
+    if route != Some(id)
+        && !stack::published_members(&state.db, app, &selected, route)
+            .map_err(|_| Issue::ReadFailed)?
             .iter()
             .any(|m| m.provider.id == id && !m.model_ids.is_empty())
-        {
-            return Err(Issue::ProxyNotSelected);
-        }
+    {
+        report.flag(Issue::ProxyNotSelected);
+    } else {
+        report.scope = Scope::Proxy;
     }
-    report.scope = Scope::Proxy;
-    if !attached || !state.proxy_service.is_running().await {
+    if !mode.attached || !state.proxy_service.is_running().await {
         return Err(Issue::ProxyDetached);
     }
     let (origin, codex_url) = state
@@ -545,18 +735,78 @@ async fn check_proxy(
         .build_proxy_urls()
         .await
         .map_err(|_| Issue::ProxyDetached)?;
+    // No fallback or unselected route can be rewritten by this dialog.
+    if report.scope == Scope::Proxy && route.is_some() && mode.proxy_route.as_deref() == route {
+        let check = serde_json::to_vec(&(
+            app.as_str(),
+            route,
+            &origin,
+            mode.contract.as_ref().map(|contract| &contract.key),
+            selected.enabled,
+            &selected.members,
+            &selected.role_bindings,
+        ))
+        .map_err(|_| Issue::ReadFailed)?;
+        report.selection = Some(crate::live::engine::sha256_hex(&check));
+    }
     if *app == AppType::ClaudeDesktop {
         let key = state
             .db
             .get_setting(desktop::GATEWAY_TOKEN_SETTING_KEY)
             .map_err(|_| Issue::ReadFailed)?
-            .unwrap_or_default();
-        return check_desktop(report, &(desktop::gateway_base_url(&origin), key));
+            .filter(|key| !key.is_empty())
+            .ok_or(Issue::ProxyDetached)?;
+        let previous = report.issues.len();
+        let checked = check_desktop(report, &(desktop::gateway_base_url(&origin), key));
+        if checked.is_ok() && report.issues.len() == previous {
+            report.effective = Some(effective::Source::Proxy);
+        } else {
+            effective::direct(state, app, None, &Value::Null, report).await?;
+        }
+        return checked;
     }
-    let live = read_client(app)?;
+    let live = read_selected_client(app)?;
+    if *app == AppType::Agy {
+        let route = route.ok_or(Issue::ProxyNotSelected)?;
+        let provider = state
+            .db
+            .get_provider_by_id(route, app)
+            .map_err(|_| Issue::ReadFailed)?
+            .ok_or(Issue::ProxyNotSelected)?;
+        let members = stack::published_members(&state.db, app, &selected, Some(route))
+            .map_err(|_| Issue::ReadFailed)?;
+        let protocol = crate::live::project::agy::row_wire_protocol(&provider.settings_config);
+        let models = stack::agy_published(&members, Some(protocol));
+        let projection = crate::mode::controller::agy_contract(&provider, &origin, &models)
+            .map_err(|_| Issue::ProxyConfigMismatch)?;
+        return if live.get("gateway") == projection.top.get("gateway")
+            && live.get("models") == projection.top.get("models")
+        {
+            report.effective = Some(effective::Source::Proxy);
+            Ok(())
+        } else {
+            effective::direct(state, app, None, &live, report).await?;
+            Err(Issue::ProxyConfigMismatch)
+        };
+    }
     if !proxy_matches(app, &live, &origin, &codex_url) {
+        effective::direct(state, app, None, &live, report).await?;
+        if *app == AppType::Codex {
+            let doc = string(&live, "/config")
+                .parse::<DocumentMut>()
+                .map_err(|_| Issue::CodexConfigInvalid)?;
+            if codex::foreign_catalog(&doc).is_some() {
+                return Err(Issue::NativeProfileConflict);
+            }
+            if codex::check_effective_route(&doc, doc.get("model_provider").and_then(Item::as_str))
+                .is_err()
+            {
+                return Err(Issue::ExternalAuth);
+            }
+        }
         return Err(Issue::ProxyConfigMismatch);
     }
+    report.effective = Some(effective::Source::Proxy);
     Ok(())
 }
 
@@ -639,6 +889,29 @@ fn check_workbuddy(row: &Provider, report: &mut Report) -> Result<(), Issue> {
     Ok(())
 }
 
+// The native sign-in paths for these clients need no third-party file.
+fn read_selected_client(app: &AppType) -> Result<Value, Issue> {
+    match read_client(app) {
+        Err(_)
+            if *app == AppType::Codex
+                && crate::codex_config::get_codex_auth_path().try_exists().ok() == Some(false)
+                && crate::codex_config::get_codex_config_path()
+                    .try_exists()
+                    .ok()
+                    == Some(false) =>
+        {
+            Ok(serde_json::json!({"auth":{},"config":""}))
+        }
+        Err(_)
+            if *app == AppType::GrokBuild
+                && crate::grok_config::get_grok_config_path().try_exists().ok() == Some(false) =>
+        {
+            Ok(serde_json::json!({"config":""}))
+        }
+        result => result,
+    }
+}
+
 fn read_client(app: &AppType) -> Result<Value, Issue> {
     let read_json = |path: std::path::PathBuf| {
         let bytes = crate::live::engine::read_current(&path).map_err(|_| Issue::ReadFailed)?;
@@ -646,6 +919,12 @@ fn read_client(app: &AppType) -> Result<Value, Issue> {
             .map(|(value, _)| value)
             .map_err(|_| Issue::ReadFailed)
     };
+    if *app == AppType::ClaudeDesktop {
+        return Ok(Value::Null);
+    }
+    if *app == AppType::Agy {
+        return read_json(crate::agy_config::gateway_config_path());
+    }
     if *app == AppType::Claude {
         return read_json(crate::config::get_claude_settings_path());
     }
@@ -699,6 +978,7 @@ fn check_codex(row: &Provider, live: &Value, report: &mut Report) -> Result<(), 
         }
     })?;
     let codex::Route::Custom {
+        id,
         table: expected,
         auth,
     } = projection.route
@@ -709,7 +989,13 @@ fn check_codex(row: &Provider, live: &Value, report: &mut Report) -> Result<(), 
     let doc = config
         .parse::<DocumentMut>()
         .map_err(|_| Issue::CodexConfigInvalid)?;
+    if codex::check_effective_route(&doc, Some(&id)).is_err() {
+        return Err(Issue::ExternalAuth);
+    }
     let table = active_table(&doc).ok_or(Issue::CodexProviderTableMissing)?;
+    if doc.get("model_provider").and_then(Item::as_str) != Some(id.as_str()) {
+        report.flag(Issue::ModelConfigMismatch);
+    }
     if table
         .get("wire_api")
         .is_some_and(|v| v.as_str() != Some("responses"))
@@ -803,6 +1089,11 @@ fn proxy_matches(app: &AppType, live: &Value, origin: &str, codex_url: &str) -> 
             let Ok(doc) = text.parse::<DocumentMut>() else {
                 return false;
             };
+            if codex::check_effective_route(&doc, doc.get("model_provider").and_then(Item::as_str))
+                .is_err()
+            {
+                return false;
+            }
             let login =
                 !crate::settings::codex_proxy_without_official_login() && codex_login(live, true);
             let official = login

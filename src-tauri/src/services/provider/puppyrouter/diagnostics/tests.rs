@@ -66,6 +66,16 @@ async fn actual_direct_and_router_writes_pass_then_drift_is_reported() {
             .await
             .unwrap();
         f.clean(&app, Scope::Proxy).await;
+        let mut stale_direct = Report::new(Scope::Direct);
+        let live = read_selected_client(&app).unwrap();
+        effective::direct(&f.state, &app, None, &live, &mut stale_direct)
+            .await
+            .unwrap();
+        assert_eq!(
+            stale_direct.effective,
+            Some(effective::Source::Proxy),
+            "{app:?}"
+        );
         if app == AppType::Claude {
             let store = DeviceStore::for_device();
             device::update(&store, |s| {
@@ -86,6 +96,7 @@ async fn actual_direct_and_router_writes_pass_then_drift_is_reported() {
             .unwrap();
         }
         match app {
+            AppType::Agy => fs::write(crate::agy_config::gateway_config_path(), "{}").unwrap(),
             AppType::Claude => fs::write(crate::config::get_claude_settings_path(), "{}").unwrap(),
             AppType::Gemini => fs::write(
                 crate::gemini_config::get_gemini_settings_path(),
@@ -124,11 +135,26 @@ async fn actual_direct_and_router_writes_pass_then_drift_is_reported() {
             }
             _ => unreachable!(),
         }
+        let drift = inspect(&f.state, &app).await;
         assert!(
-            !inspect(&f.state, &app).await.issues.is_empty(),
+            !drift.issues.is_empty(),
             "{app:?} reported healthy after drift"
         );
+        let selection = drift.selection.unwrap();
+        assert!(!restore_proxy(&f.state, &app, "stale").await.unwrap());
+        assert!(!reapply(&f.state, app.clone()).unwrap());
+        assert!(
+            restore_proxy(&f.state, &app, &selection).await.unwrap(),
+            "{app:?}"
+        );
+        f.clean(&app, Scope::Proxy).await;
+        assert!(!restore_proxy(&f.state, &app, &selection).await.unwrap());
+        assert_eq!(
+            current::mode_state(&app).proxy_route.as_deref(),
+            Some(provider_id(&app))
+        );
         controller::exit(&f.state, &app).await.unwrap();
+        assert!(!restore_proxy(&f.state, &app, &selection).await.unwrap());
         f.clean(&app, Scope::Direct).await;
     }
 }
@@ -416,7 +442,7 @@ async fn stage_diagnosis_respects_direct_selection_route_and_published_stack_mem
         inspect(&f.state, &app).await.issues,
         [Issue::ProxyNotSelected]
     );
-    assert!(enable_staged_direct(&f.state, app.clone(), provider_id(&app)).is_err());
+    assert!(enable_staged_direct(&f.state, app.clone(), provider_id(&app), None).is_err());
     assert_eq!(
         inspect(&f.state, &app).await.issues,
         [Issue::ProxyNotSelected]
@@ -436,11 +462,38 @@ async fn stage_diagnosis_respects_direct_selection_route_and_published_stack_mem
         [Issue::ProxyNotSelected]
     );
     controller::exit(&f.state, &app).await.unwrap();
-    enable_staged_direct(&f.state, app.clone(), provider_id(&app)).unwrap();
+    let staged = inspect(&f.state, &app).await;
+    assert!(enable_staged_direct(
+        &f.state,
+        app.clone(),
+        provider_id(&app),
+        Some("old-account")
+    )
+    .is_err());
+    enable_staged_direct(
+        &f.state,
+        app.clone(),
+        provider_id(&app),
+        staged.selection.as_deref(),
+    )
+    .unwrap();
     f.clean(&app, Scope::Direct).await;
     let agy = AppType::Agy;
     f.stage(&agy);
-    f.clean(&agy, Scope::Launch).await;
+    assert_eq!(
+        inspect(&f.state, &agy).await.issues,
+        [Issue::ProviderNotCurrent]
+    );
+    assert!(!crate::agy_config::gateway_config_path().exists());
+    let staged = inspect(&f.state, &agy).await;
+    enable_staged_direct(
+        &f.state,
+        agy.clone(),
+        provider_id(&agy),
+        staged.selection.as_deref(),
+    )
+    .unwrap();
+    f.clean(&agy, Scope::Direct).await;
     assert!(!crate::agy_config::settings_path().exists());
 }
 
@@ -609,7 +662,7 @@ async fn fresh_cards_require_a_saved_key_and_never_repair_the_client() {
             "{app:?}: {report:?}"
         );
         if app.spec().route_mode {
-            assert!(enable_staged_direct(&f.state, app.clone(), provider_id(&app)).is_err());
+            assert!(enable_staged_direct(&f.state, app.clone(), provider_id(&app), None).is_err());
         }
         assert!(!reapply(&f.state, app).unwrap());
     }
@@ -657,7 +710,7 @@ async fn context_upgrade_updates_the_nine_native_profiles_without_switching_keys
             assert_eq!(model.remove("maxPromptTokens"), Some(json!(495616)));
         }
         f.state.db.save_provider(app, &row).unwrap();
-        if matches!(app, AppType::Kimi | AppType::Copilot) {
+        if matches!(app, AppType::Kimi | AppType::Copilot | AppType::Qoder) {
             ProviderService::add_to_live_config(&f.state, app.clone(), &row.id).unwrap();
         } else {
             f.enable(app);
@@ -686,12 +739,15 @@ async fn context_upgrade_updates_the_nine_native_profiles_without_switching_keys
 #[serial_test::serial]
 async fn every_writable_client_round_trips_drift_without_changing_the_saved_card() {
     let f = Fixture::new().await;
-    for app in AppType::all().filter(|a| *a != AppType::Agy) {
+    for app in AppType::all() {
         if app == AppType::ClaudeDesktop && !desktop::is_supported_platform() {
             continue;
         }
+        // Each client exercises synchronous switch operations as well as async
+        // reads. Refill Tokio's cooperative budget before the next client.
+        tokio::task::yield_now().await;
         let saved = f.stage(&app);
-        if matches!(app, AppType::Kimi | AppType::Copilot) {
+        if matches!(app, AppType::Kimi | AppType::Copilot | AppType::Qoder) {
             ProviderService::add_to_live_config(&f.state, app.clone(), &saved.id).unwrap();
         } else {
             f.enable(&app);
@@ -724,5 +780,419 @@ async fn every_writable_client_round_trips_drift_without_changing_the_saved_card
             !reapply(&f.state, app.clone()).unwrap(),
             "{app:?} already repaired"
         );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn official_and_api_round_trip_repair_follows_current_card_only() {
+    use effective::Source;
+    let f = Fixture::new().await;
+    f.state.db.init_default_official_providers().unwrap();
+    crate::services::provider::official_account_cards::ensure_agy_native_login_card(
+        &f.state.db,
+        |_| false,
+    )
+    .unwrap();
+    for app in AppType::all().filter(|a| a.spec().route_mode || *a == AppType::ClaudeDesktop) {
+        if app == AppType::ClaudeDesktop && !desktop::is_supported_platform() {
+            continue;
+        }
+        tokio::task::yield_now().await;
+        let id =
+            crate::database::official_seed_for_app(&app).map_or("agy-official", |seed| seed.id);
+        let saved = f.stage(&app);
+        f.enable(&app);
+        let api = inspect(&f.state, &app).await;
+        assert_eq!(api.effective, Some(Source::ApiKey), "{app:?} {api:?}");
+        assert!(api.issues.is_empty(), "{app:?} {api:?}");
+        ProviderService::switch(&f.state, app.clone(), id)
+            .unwrap_or_else(|e| panic!("{app:?} {e}"));
+        let official = inspect(&f.state, &app).await;
+        assert_eq!(
+            official.effective,
+            Some(Source::Official),
+            "{app:?} {official:?}"
+        );
+        assert_eq!(official.issues, [Issue::ProviderNotCurrent], "{app:?}");
+        let selection = official.selection.unwrap();
+        assert!(!restore_official(&f.state, app.clone(), &selection, None).unwrap());
+        write_existing_client(&f.state, &app, &saved).unwrap();
+        let drift = inspect(&f.state, &app).await;
+        assert!(
+            drift.issues.contains(&Issue::OfficialConfigMismatch),
+            "{app:?} {drift:?}"
+        );
+        assert!(!drift.allows_cloud_repair(Scope::Staged));
+        assert!(!restore_official(&f.state, app.clone(), &selection, None).unwrap());
+        let selection = drift.selection.unwrap();
+        assert!(!reapply(&f.state, app.clone()).unwrap());
+        assert!(
+            restore_official(&f.state, app.clone(), &selection, None).unwrap(),
+            "{app:?}"
+        );
+        let restored = inspect(&f.state, &app).await;
+        assert_eq!(
+            restored.effective,
+            Some(Source::Official),
+            "{app:?} {restored:?}"
+        );
+        assert_eq!(restored.issues, [Issue::ProviderNotCurrent], "{app:?}");
+        f.enable(&app);
+        assert!(!restore_official(&f.state, app.clone(), &selection, None).unwrap());
+        f.clean(&app, Scope::Direct).await;
+        assert_eq!(
+            f.state
+                .db
+                .get_provider_by_id(provider_id(&app), &app)
+                .unwrap()
+                .unwrap()
+                .resolve_usage_credentials(&app)
+                .1,
+            KEY
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn codex_diagnosis_respects_profile_overrides_and_does_not_rewrite_them() {
+    let f = Fixture::new().await;
+    let app = AppType::Codex;
+    f.stage(&app);
+    f.enable(&app);
+    let path = crate::codex_config::get_codex_config_path();
+    let config = fs::read_to_string(&path).unwrap();
+    for field in [
+        "model_provider = 'elsewhere'",
+        "openai_base_url = 'https://other.invalid/v1'",
+        "experimental_bearer_token = 'fixture'",
+    ] {
+        let override_config = format!("profile = 'work'\n{config}\n[profiles.work]\n{field}\n");
+        fs::write(&path, &override_config).unwrap();
+        let report = inspect(&f.state, &app).await;
+        assert_eq!(report.effective, Some(effective::Source::External));
+        assert_eq!(report.issues, [Issue::ExternalAuth]);
+        assert!(!reapply(&f.state, app.clone()).unwrap());
+        assert!(!reapply_checked(&f.state, app.clone(), Some((Scope::Direct, KEY))).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), override_config);
+    }
+    fs::write(
+        &path,
+        format!("profile='work'\n{config}\n[profiles.work]\nmodel_provider='custom'\n"),
+    )
+    .unwrap();
+    f.clean(&app, Scope::Direct).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn qoder_saved_key_survives_native_edits_and_default_selection() {
+    let f = Fixture::new().await;
+    let app = AppType::Qoder;
+    let row = f.stage(&app);
+    let id = row.id.as_str();
+    ProviderService::add_to_live_config(&f.state, app.clone(), id).unwrap();
+    let before = inspect(&f.state, &app).await;
+    assert_eq!(before.effective, Some(effective::Source::Official));
+    let drift = puppyrouter::with_api_key(&app, &row, "sk-qoder-drift").unwrap();
+    write_existing_client(&f.state, &app, &drift).unwrap();
+    ProviderService::list(&f.state, app.clone()).unwrap();
+    assert_eq!(inspect(&f.state, &app).await.issues, [Issue::KeyMismatch]);
+    f.enable(&app);
+    let after = inspect(&f.state, &app).await;
+    assert_eq!(after.effective, Some(effective::Source::NativeDefault));
+    assert!(after.issues.is_empty());
+    assert_eq!(
+        f.state
+            .db
+            .get_provider_by_id(id, &app)
+            .unwrap()
+            .unwrap()
+            .resolve_usage_credentials(&app)
+            .1,
+        KEY
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn native_codex_key_and_login_follow_codex_resolution_rules() {
+    let f = Fixture::new().await;
+    let app = AppType::Codex;
+    f.state.db.init_default_official_providers().unwrap();
+    f.stage(&app);
+    f.enable(&app);
+    ProviderService::switch(
+        &f.state,
+        app.clone(),
+        crate::database::CODEX_OFFICIAL_PROVIDER_ID,
+    )
+    .unwrap();
+    let auth = crate::codex_config::get_codex_auth_path();
+    for (mode, expected) in [
+        (None, effective::Source::ApiKey),
+        (Some("apikey"), effective::Source::ApiKey),
+        (Some("chatgpt"), effective::Source::Official),
+    ] {
+        let mixed = json!({"auth_mode":mode,"OPENAI_API_KEY":"native-fixture","tokens":{"access_token":"fixture-access"}});
+        let original = mixed.to_string();
+        fs::write(&auth, &original).unwrap();
+        let report = inspect(&f.state, &app).await;
+        assert_eq!(report.effective, Some(expected));
+        assert_eq!(report.issues, [Issue::ProviderNotCurrent]);
+        assert!(!restore_official(
+            &f.state,
+            app.clone(),
+            report.selection.as_deref().unwrap(),
+            None
+        )
+        .unwrap());
+        assert_eq!(fs::read_to_string(&auth).unwrap(), original);
+        assert!(!serde_json::to_string(&report).unwrap().contains("fixture"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn codex_missing_config_can_be_repaired_without_touching_the_login_or_an_external_catalog() {
+    let f = Fixture::new().await;
+    let app = AppType::Codex;
+    f.stage(&app);
+    f.enable(&app);
+    let path = crate::codex_config::get_codex_config_path();
+    let external = path.parent().unwrap().join("local-model-catalog.json");
+    fs::write(&external, b"untouched-external-fixture").unwrap();
+    fs::remove_file(&path).unwrap();
+    let report = inspect(&f.state, &app).await;
+    assert!(
+        report.issues.contains(&Issue::CodexProviderTableMissing),
+        "{report:?}"
+    );
+    assert!(reapply(&f.state, app.clone()).unwrap());
+    f.clean(&app, Scope::Direct).await;
+    assert_eq!(fs::read(&external).unwrap(), b"untouched-external-fixture");
+    assert!(!crate::codex_config::get_codex_auth_path().exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn codex_repair_keeps_a_user_catalog_reference_out_of_both_saved_cards() {
+    let f = Fixture::new().await;
+    f.state.db.init_default_official_providers().unwrap();
+    let app = AppType::Codex;
+    let saved = f.stage(&app);
+    f.enable(&app);
+    let path = crate::codex_config::get_codex_config_path();
+    let catalog = "local-model-catalog.json";
+    let external = path.parent().unwrap().join(catalog);
+    fs::write(&external, b"catalog-fixture").unwrap();
+    let set_reference = || {
+        let mut doc = fs::read_to_string(&path)
+            .unwrap()
+            .parse::<DocumentMut>()
+            .unwrap();
+        doc[codex::MODEL_CATALOG_JSON] = toml_edit::value(catalog);
+        fs::write(&path, doc.to_string()).unwrap();
+    };
+    let assert_preserved = |id: &str| {
+        let doc = fs::read_to_string(&path)
+            .unwrap()
+            .parse::<DocumentMut>()
+            .unwrap();
+        assert_eq!(doc[codex::MODEL_CATALOG_JSON].as_str(), Some(catalog));
+        assert_eq!(fs::read(&external).unwrap(), b"catalog-fixture");
+        let row = f.state.db.get_provider_by_id(id, &app).unwrap().unwrap();
+        assert!(!string(&row.settings_config, "/config").contains(catalog));
+    };
+    set_reference();
+    let drift = fs::read_to_string(&path)
+        .unwrap()
+        .replace(KEY, "wrong-fixture");
+    fs::write(&path, drift).unwrap();
+    assert!(reapply(&f.state, app.clone()).unwrap());
+    f.clean(&app, Scope::Direct).await;
+    assert_preserved(&saved.id);
+    assert!(reapply_checked(&f.state, app.clone(), Some((Scope::Direct, KEY))).unwrap());
+    assert_preserved(&saved.id);
+    let official = crate::database::CODEX_OFFICIAL_PROVIDER_ID;
+    ProviderService::switch(&f.state, app.clone(), official).unwrap();
+    write_existing_client(&f.state, &app, &saved).unwrap();
+    set_reference();
+    let drift = inspect(&f.state, &app).await;
+    assert!(restore_official(&f.state, app.clone(), &drift.selection.unwrap(), None).unwrap());
+    assert_preserved(official);
+    assert_eq!(
+        inspect(&f.state, &app).await.effective,
+        Some(effective::Source::Official)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn route_repair_preserves_stack_members_and_rejects_a_different_mode() {
+    let f = Fixture::new().await;
+    let app = AppType::Claude;
+    let mut other = f.stage(&app);
+    other.id = "fixture-stack".into();
+    other.name = "Custom".into();
+    other.meta = None;
+    f.state.db.save_provider(&app, &other).unwrap();
+    f.enable(&app);
+    controller::enter_with_route(&f.state, &app, false, Some(provider_id(&app)))
+        .await
+        .unwrap();
+    let route = inspect(&f.state, &app).await.selection.unwrap();
+    controller::enter_with_route(&f.state, &app, true, Some(provider_id(&app)))
+        .await
+        .unwrap();
+    controller::set_stack_member(&f.state, &app, &other.id, true)
+        .await
+        .unwrap();
+    let stack_before = device::stack(&DeviceStore::for_device(), app.as_str()).unwrap();
+    fs::write(
+        crate::config::get_claude_settings_path(),
+        r#"{"theme":"dark"}"#,
+    )
+    .unwrap();
+    assert!(!restore_proxy(&f.state, &app, &route).await.unwrap());
+    let selected = inspect(&f.state, &app).await.selection.unwrap();
+    assert!(restore_proxy(&f.state, &app, &selected).await.unwrap());
+    f.clean(&app, Scope::Proxy).await;
+    let restored = read_client(&app).unwrap();
+    assert_eq!(restored["theme"], "dark");
+    assert!(!restored.to_string().contains(KEY));
+    assert_eq!(
+        device::stack(&DeviceStore::for_device(), app.as_str()).unwrap(),
+        stack_before
+    );
+    controller::exit(&f.state, &app).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn delayed_cloud_repair_cannot_overwrite_an_edit_or_a_new_official_selection() {
+    let f = Fixture::new().await;
+    f.state.db.init_default_official_providers().unwrap();
+    let app = AppType::Codex;
+    let original = f.stage(&app);
+    f.enable(&app);
+    let report = inspect(&f.state, &app).await;
+    let saved = f
+        .state
+        .db
+        .get_provider_by_id(&original.id, &app)
+        .unwrap()
+        .unwrap();
+    let next = puppyrouter::with_api_key(&app, &saved, "cloud-new-fixture").unwrap();
+    let apply = |previous: &Provider, diagnosis: &Report| {
+        ProviderService::update_checked(
+            &f.state,
+            app.clone(),
+            None,
+            next.clone(),
+            Some(puppyrouter::CloudSelection {
+                original: previous,
+                diagnostic: Some((diagnosis.scope, diagnosis.selection.as_deref())),
+            }),
+        )
+    };
+    ProviderService::switch(
+        &f.state,
+        app.clone(),
+        crate::database::CODEX_OFFICIAL_PROVIDER_ID,
+    )
+    .unwrap();
+    let path = crate::codex_config::get_codex_config_path();
+    let official_config = fs::read(&path).unwrap();
+    let current = f
+        .state
+        .db
+        .get_provider_by_id(&original.id, &app)
+        .unwrap()
+        .unwrap();
+    // Even a fresh row does not make the old direct diagnosis current.
+    assert!(apply(&current, &report).is_err());
+    assert!(fs::read(&path).unwrap() == official_config);
+    let staged = inspect(&f.state, &app).await;
+    let mut edited = current.clone();
+    edited.notes = Some("user change".into());
+    f.state.db.save_provider(&app, &edited).unwrap();
+    assert!(apply(&current, &staged).is_err());
+    let latest = f
+        .state
+        .db
+        .get_provider_by_id(&original.id, &app)
+        .unwrap()
+        .unwrap();
+    assert_eq!(latest.notes.as_deref(), Some("user change"));
+    assert_eq!(latest.resolve_usage_credentials(&app).1, KEY);
+    assert!(fs::read(&path).unwrap() == official_config);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn cloud_repair_uses_the_actual_update_path_and_never_replaces_a_manual_catalog() {
+    let f = Fixture::new().await;
+    let app = AppType::Codex;
+    let id = f.stage(&app).id;
+    f.enable(&app);
+    let path = crate::codex_config::get_codex_config_path();
+    let mut config = fs::read_to_string(&path)
+        .unwrap()
+        .parse::<DocumentMut>()
+        .unwrap();
+    config[codex::MODEL_CATALOG_JSON] = toml_edit::value("local-model-catalog.json");
+    fs::write(&path, config.to_string()).unwrap();
+    let original = f.state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    let next = puppyrouter::with_api_key(&app, &original, "cloud-verified-fixture").unwrap();
+    let report = inspect(&f.state, &app).await;
+    ProviderService::update_checked(
+        &f.state,
+        app.clone(),
+        None,
+        next,
+        Some(puppyrouter::CloudSelection {
+            original: &original,
+            diagnostic: Some((report.scope, report.selection.as_deref())),
+        }),
+    )
+    .unwrap();
+    f.clean(&app, Scope::Direct).await;
+    assert!(fs::read_to_string(&path)
+        .unwrap()
+        .contains("local-model-catalog.json"));
+    assert!(!path
+        .parent()
+        .unwrap()
+        .join("local-model-catalog.json")
+        .exists());
+    let latest = f.state.db.get_provider_by_id(&id, &app).unwrap().unwrap();
+    assert!(!string(&latest.settings_config, "/config").contains("local-model-catalog.json"));
+    assert_eq!(
+        latest.resolve_usage_credentials(&app).1,
+        "cloud-verified-fixture"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial]
+async fn adding_an_api_card_preserves_official_kimi_and_auto_copilot_defaults() {
+    let f = Fixture::new().await;
+    for (app,path,config) in [
+        (AppType::Kimi,crate::kimi_config::config_path(),
+          "default_model='signed-in'\n[models.signed-in]\nprovider='login'\nmodel='model'\n[providers.login]\ntype='kimi'\n[providers.login.oauth]\nkey='fixture'"),
+        (AppType::Copilot, crate::copilot_config::settings_path(),r#"{"model":"auto"}"#)
+    ] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path,config).unwrap();
+        let saved = f.stage(&app);
+        let before = inspect(&f.state,&app).await;
+        assert_eq!(before.effective,Some(effective::Source::Official),"{app:?}");
+        ProviderService::add_to_live_config(&f.state, app.clone(), &saved.id).unwrap();
+        let after = inspect(&f.state,&app).await;
+        assert_eq!(after.effective, Some(effective::Source::Official), "{app:?}");
+        assert_eq!(after.scope,Scope::Native);
+        assert!(after.issues.is_empty(), "{app:?} {:?}", after.issues);
     }
 }

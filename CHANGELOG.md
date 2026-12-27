@@ -5,6 +5,15 @@ All notable changes to puppyrouter app will be documented in this file.
 The format is based on Keep a Changelog,
 and this project adheres to Semantic Versioning.
 
+## PuppyRouter Tool 4.0.64
+
+- Add CodeBuddy, ZCode and Qoder CLI. Antigravity now supports direct gateways, local routing, failover and model aggregation.
+- Switch official accounts from provider cards. Preserve existing Codex cards and local sign-ins, and check account identity and workspace when switching.
+- Check the client’s active configuration in diagnostics. Restore a selected official card or reapply the saved PuppyRouter key after rechecking the selection.
+- Keep recent Codex messages during session migration and prevent stale settings or failover results from overriding a new provider selection.
+- Improve Claude Code usage reporting and GPT-6.3 Astra cost estimates. Add a second model metadata source, optional exchange rates and encrypted WebDAV or S3 sync.
+- Keep the 512K rollout, existing manual limits and the option to retain 128K.
+
 ## PuppyRouter Tool 4.0.44
 
 - Save an existing file-based Codex login from Accounts → ChatGPT.
