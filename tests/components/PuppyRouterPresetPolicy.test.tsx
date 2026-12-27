@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { showProviderPreset } from "@/config/puppyrouterPresets";
 import { codebuddyProviderPresets } from "@/config/codebuddyProviderPresets";
+import { hermesProviderPresets } from "@/config/hermesProviderPresets";
+import { PresetStepContext } from "@/components/providers/forms/presetStep";
 import {
   qoderAccountPreset,
   qoderProviderPresets,
@@ -64,6 +66,40 @@ it("offers the official and PuppyRouter entries and allows manual configuration"
     }),
   );
   expect(onPresetChange).toHaveBeenCalledWith("custom");
+});
+
+it("opens the official Hermes API key form without offering a Claude login", async () => {
+  const openAuthCenter = vi.fn();
+  const onPresetChange = vi.fn();
+  const setStep = vi.fn();
+  const entries = hermesProviderPresets
+    .filter(showProviderPreset)
+    .map((preset) => ({ id: preset.name, preset }));
+  expect(entries.map(({ id }) => id)).toEqual(["Nous Research"]);
+  render(
+    <PresetStepContext.Provider
+      value={{
+        appId: "hermes",
+        step: "pick",
+        setStep,
+        host: document.body,
+        registerSelector: () => () => undefined,
+        openAuthCenter,
+      }}
+    >
+      <ProviderPresetSelector
+        selectedPresetId={null}
+        presetEntries={entries}
+        onPresetChange={onPresetChange}
+      />
+    </PresetStepContext.Provider>,
+  );
+  expect(screen.queryByText("providerPreset.loginWith.claude")).toBeNull();
+  expect(screen.getByText("nousresearch.com")).toBeVisible();
+  await userEvent.click(screen.getByText("Nous Research"));
+  expect(onPresetChange).toHaveBeenCalledWith("Nous Research");
+  expect(setStep).toHaveBeenCalledWith("form");
+  expect(openAuthCenter).not.toHaveBeenCalled();
 });
 
 it("keeps only the new clients' native account entries in the shipped picker", () => {

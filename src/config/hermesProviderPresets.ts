@@ -87,6 +87,7 @@ export interface HermesProviderPreset extends PresetFamilyFields {
   apiKeyUrl?: string;
   settingsConfig: HermesProviderSettingsConfig;
   isOfficial?: boolean;
+  requiresOAuth?: boolean;
   isPartner?: boolean;
   primePartner?: boolean; // 旧版的置顶合作伙伴标记；v7 起界面不再读取，新预设不写
   partnerPromotionKey?: string;
@@ -1868,6 +1869,7 @@ export const hermesProviderPresets: HermesProviderPreset[] = [
     },
     isOfficial: true,
     category: "official",
+    requiresOAuth: false,
     icon: "hermes",
     iconColor: "#7C3AED",
     suggestedDefaults: {

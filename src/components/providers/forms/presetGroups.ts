@@ -45,6 +45,8 @@ type PresetFields = AnyPreset & {
 
 export function presetGroup(preset: AnyPreset): PresetGroup {
   const p = preset as PresetFields;
+  // Hermes 的官方模型服务也要手填 API Key，不能按账号登录展示。
+  if (p.category === "official" && p.requiresOAuth === false) return "vendor";
   if (p.category === "official" || p.requiresOAuth || p.providerType) {
     return "login";
   }
