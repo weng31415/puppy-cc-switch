@@ -586,7 +586,7 @@ jobs:
           previous="$RUNNER_TEMP/puppyrouter-3.19.5.deb"
           current="$PWD/release-assets/PuppyRouter-App-$GITHUB_REF_NAME-Linux-$arch.deb"
           curl --fail --location --retry 3 --output "$previous" \
-            "https://pub-46dbf53707f84a02979c772ef87254ab.r2.dev/downloads/PuppyRouter-App-v3.19.5-69a9633-Linux-$arch.deb"
+            "https://github.com/weng31415/puppy-cc-switch/releases/download/v3.19.5-69a9633/PuppyRouter-App-v3.19.5-69a9633-Linux-$arch.deb"
           echo "$digest  $previous" | sha256sum --check
           package="$(dpkg-deb -f "$current" Package)"
           test "$(dpkg-deb -f "$previous" Package)" = "$package"

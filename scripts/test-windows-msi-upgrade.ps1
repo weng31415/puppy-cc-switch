@@ -11,7 +11,7 @@ $appDir = Join-Path $programs 'puppyrouter app'
 if (Test-Path $appDir) { throw "The test needs a clean profile: $appDir already exists." }
 
 # The previous production MSI contains the uninstall rule exercised by this regression test.
-$baseline = 'https://pub-46dbf53707f84a02979c772ef87254ab.r2.dev/downloads/PuppyRouter-App-v3.19.5-69a9633-Windows'
+$baseline = 'https://github.com/weng31415/puppy-cc-switch/releases/download/v3.19.5-69a9633/PuppyRouter-App-v3.19.5-69a9633-Windows'
 if ($Architecture -eq 'ARM64') {
   $baseline += '-arm64'
   $expected = 'c4b0017aa8ce81823d183f2b5def7f7dfbf6974fde96bdf55d53719940756906'
